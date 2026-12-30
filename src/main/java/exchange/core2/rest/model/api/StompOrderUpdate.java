@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,63 +15,21 @@
  */
 package exchange.core2.rest.model.api;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.ToString;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
-//@JsonDeserialize(builder = StompOrderUpdate.StompOrderUpdateBuilder.class)
-@Getter
-@ToString
-public class StompOrderUpdate {
-
-    // TODO remove immutable field
-
-    private final long uid;
-    private final long orderId;
-
-    private final BigDecimal price;
-    private final long size; // immutable
-    private final long filled;
-
-    private final GatewayOrderState state;
-
-    private final int userCookie;
-
-    private final OrderAction action;  // immutable
-    private final OrderType orderType; // immutable
-    private final String symbol; // immutable
-
-    @JsonCreator
-    @Builder
-    public StompOrderUpdate(
-            @JsonProperty("uid") long uid,
-            @JsonProperty("orderId") long orderId,
-            @JsonProperty("price") BigDecimal price,
-            @JsonProperty("size") long size,
-            @JsonProperty("filled") long filled,
-            @JsonProperty("state") GatewayOrderState state,
-            @JsonProperty("userCookie") int userCookie,
-            @JsonProperty("action") OrderAction action,
-            @JsonProperty("orderType") OrderType orderType,
-            @JsonProperty("symbol") String symbol) {
-
-        this.uid = uid;
-        this.orderId = orderId;
-        this.price = price;
-        this.size = size;
-        this.filled = filled;
-        this.state = state;
-        this.userCookie = userCookie;
-        this.action = action;
-        this.orderType = orderType;
-        this.symbol = symbol;
-    }
-
-
+public record StompOrderUpdate(
+        UUID uid,
+        UUID orderId,
+        BigDecimal price,
+        long size,
+        long filled,
+        GatewayOrderState state,
+        int userCookie,
+        OrderAction action,
+        OrderType orderType,
+        String symbol) {
 }

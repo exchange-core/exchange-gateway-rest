@@ -1,0 +1,252 @@
+/*
+ * Copyright 2019-2026 Maksim Zheravin
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package exchange.core2.rest.controllers;
+
+import exchange.core2.core.ExchangeApi;
+import exchange.core2.core.ExchangeCore;
+import exchange.core2.core.common.L2MarketData;
+import exchange.core2.core.common.cmd.OrderCommand;
+import exchange.core2.rest.GatewayState;
+import exchange.core2.rest.commands.ApiErrorCodes;
+import exchange.core2.rest.commands.RestApiMoveOrder;
+import exchange.core2.rest.commands.RestApiPlaceOrder;
+import exchange.core2.rest.commands.util.ArithmeticHelper;
+import exchange.core2.rest.events.RestGenericResponse;
+import exchange.core2.rest.model.api.GatewayOrderState;
+import exchange.core2.rest.model.api.RestApiOrder;
+import exchange.core2.rest.model.api.RestApiOrderBook;
+import exchange.core2.rest.model.internal.GatewaySymbolSpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+
+@RestController
+@RequestMapping(value = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
+public class TradeOrdersController {
+
+    private static final Logger log = LoggerFactory.getLogger(TradeOrdersController.class);
+
+    private final ExchangeCore exchangeCore;
+    private final GatewayState gatewayState;
+
+    public TradeOrdersController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+        this.exchangeCore = exchangeCore;
+        this.gatewayState = gatewayState;
+    }
+
+    @GetMapping("/symbols/{symbol}/orderbook")
+    public ResponseEntity<RestGenericResponse<?>> getOrderBook(
+            @PathVariable String symbol,
+            @RequestParam(defaultValue = "-1") Integer depth)
+            throws ExecutionException, InterruptedException {
+
+        log.info("ORDERBOOK >>> {} {}", symbol, depth);
+
+        GatewaySymbolSpec symbolSpec = gatewayState.getSymbolSpec(symbol);
+        if (symbolSpec == null) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
+        }
+
+        ExchangeApi api = exchangeCore.getApi();
+        CompletableFuture<ResponseEntity<RestGenericResponse<?>>> future = new CompletableFuture<>();
+        api.orderBookRequest(symbolSpec.symbolId(), depth, orderCommand -> {
+            L2MarketData marketData = orderCommand.marketData;
+            future.complete(RestControllerHelper.coreResponse(
+                    orderCommand,
+                    () -> new RestApiOrderBook(
+                            symbol,
+                            Arrays.stream(marketData.askPrices)
+                                    .mapToObj(p -> ArithmeticHelper.fromLongPrice(p, symbolSpec))
+                                    .toList(),
+                            Arrays.stream(marketData.askVolumes).boxed().toList(),
+                            Arrays.stream(marketData.bidPrices)
+                                    .mapToObj(p -> ArithmeticHelper.fromLongPrice(p, symbolSpec))
+                                    .toList(),
+                            Arrays.stream(marketData.bidVolumes).boxed().toList()),
+                    HttpStatus.OK));
+        });
+
+        ResponseEntity<RestGenericResponse<?>> response = future.get();
+        log.info("<<< ORDERBOOK {}", response);
+
+        return response;
+    }
+
+    @PostMapping("/users/{uid}/symbols/{symbol}/orders")
+    public ResponseEntity<RestGenericResponse<?>> placeOrder(
+            @PathVariable UUID uid,
+            @PathVariable String symbol,
+            @RequestBody RestApiPlaceOrder placeOrder)
+            throws ExecutionException, InterruptedException {
+
+        log.info("PLACE ORDER >>> {}", placeOrder);
+
+        GatewaySymbolSpec symbolSpec = gatewayState.getSymbolSpec(symbol);
+        if (symbolSpec == null) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
+        }
+
+        final BigDecimal priceInQuoteCurrencyUnits = ArithmeticHelper.toBaseUnits(
+                placeOrder.price(), symbolSpec.quoteCurrency());
+        if (!ArithmeticHelper.isIntegerNotNegativeValue(priceInQuoteCurrencyUnits)) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_PRICE);
+        }
+
+        final long price = priceInQuoteCurrencyUnits.longValue();
+        final UUID orderId = placeOrder.orderId() != null ? placeOrder.orderId() : UUID.randomUUID();
+
+        // Register before submitting so CommandEventsRouter sees the order even on immediate execution.
+        gatewayState.getOrCreateUserProfile(uid).addNewOrder(orderId, symbol, placeOrder);
+
+        ExchangeApi api = exchangeCore.getApi();
+        CompletableFuture<OrderCommand> future = new CompletableFuture<>();
+        api.placeNewOrder(
+                orderId,
+                placeOrder.userCookie(),
+                price,
+                price,
+                placeOrder.size(),
+                placeOrder.action(),
+                placeOrder.orderType(),
+                symbolSpec.symbolId(),
+                uid,
+                cmd -> future.complete(cmd.copy()));
+        log.info("placing orderId {}", orderId);
+
+        OrderCommand orderCommand = future.get();
+        log.info("<<< PLACE ORDER {}", orderCommand);
+
+        RestApiOrder result = new RestApiOrder(
+                orderCommand.getOrderId(),
+                placeOrder.price(),
+                orderCommand.size,
+                0,
+                orderCommand.userCookie,
+                GatewayOrderState.NEW,
+                orderCommand.action,
+                orderCommand.orderType,
+                gatewayState.getSymbolSpec(orderCommand.symbol).symbolCode(),
+                Collections.emptyList());
+
+        return RestControllerHelper.coreResponse(orderCommand, () -> result, HttpStatus.CREATED);
+    }
+
+    @PutMapping("/users/{uid}/symbols/{symbol}/orders/{orderId}")
+    public ResponseEntity<RestGenericResponse<?>> moveOrder(
+            @PathVariable UUID uid,
+            @PathVariable String symbol,
+            @PathVariable UUID orderId,
+            @RequestBody RestApiMoveOrder moveOrder)
+            throws ExecutionException, InterruptedException {
+
+        log.info("MOVE ORDER >>> {} uid={} {}", orderId, uid, moveOrder);
+
+        GatewaySymbolSpec symbolSpec = gatewayState.getSymbolSpec(symbol);
+        if (symbolSpec == null) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
+        }
+
+        final BigDecimal priceInQuoteCurrencyUnits = ArithmeticHelper.toBaseUnits(
+                moveOrder.price(), symbolSpec.quoteCurrency());
+        if (!ArithmeticHelper.isIntegerNotNegativeValue(priceInQuoteCurrencyUnits)) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_PRICE);
+        }
+
+        ExchangeApi api = exchangeCore.getApi();
+        CompletableFuture<OrderCommand> future = new CompletableFuture<>();
+        api.moveOrder(
+                priceInQuoteCurrencyUnits.longValue(),
+                orderId,
+                symbolSpec.symbolId(),
+                uid,
+                cmd -> future.complete(cmd.copy()));
+
+        OrderCommand orderCommand = future.get();
+        log.info("<<< MOVE ORDER {}", orderCommand);
+
+        RestApiOrder result = new RestApiOrder(
+                orderCommand.getOrderId(),
+                moveOrder.price(),
+                orderCommand.size,
+                -1,
+                orderCommand.userCookie,
+                GatewayOrderState.ACTIVE,
+                orderCommand.action,
+                orderCommand.orderType,
+                gatewayState.getSymbolSpec(orderCommand.symbol).symbolCode(),
+                Collections.emptyList());
+
+        return RestControllerHelper.coreResponse(orderCommand, () -> result, HttpStatus.OK);
+    }
+
+    @DeleteMapping("/users/{uid}/symbols/{symbol}/orders/{orderId}")
+    public ResponseEntity<RestGenericResponse<?>> cancelOrder(
+            @PathVariable UUID uid,
+            @PathVariable String symbol,
+            @PathVariable UUID orderId)
+            throws ExecutionException, InterruptedException {
+
+        log.info("CANCEL ORDER >>> {}", orderId);
+
+        GatewaySymbolSpec specification = gatewayState.getSymbolSpec(symbol);
+        if (specification == null) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
+        }
+
+        ExchangeApi api = exchangeCore.getApi();
+        CompletableFuture<OrderCommand> future = new CompletableFuture<>();
+        api.cancelOrder(
+                orderId,
+                specification.symbolId(),
+                uid,
+                cmd -> future.complete(cmd.copy()));
+
+        OrderCommand orderCommand = future.get();
+        log.info("<<< CANCEL ORDER {}", orderCommand);
+
+        RestApiOrder result = new RestApiOrder(
+                orderCommand.getOrderId(),
+                null,
+                orderCommand.size,
+                -1,
+                orderCommand.userCookie,
+                GatewayOrderState.CANCELLED,
+                orderCommand.action,
+                orderCommand.orderType,
+                gatewayState.getSymbolSpec(orderCommand.symbol).symbolCode(),
+                Collections.emptyList());
+
+        return RestControllerHelper.coreResponse(orderCommand, () -> result, HttpStatus.OK);
+    }
+}

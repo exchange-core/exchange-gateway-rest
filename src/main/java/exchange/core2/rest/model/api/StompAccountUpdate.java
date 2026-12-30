@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,22 +15,12 @@
  */
 package exchange.core2.rest.model.api;
 
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import lombok.Builder;
-import lombok.Value;
-
 import java.math.BigDecimal;
+import java.util.UUID;
 
-// TODO design off-core balance calculation support
-
-@JsonDeserialize(builder = StompAccountUpdate.StompAccountUpdateBuilder.class)
-@Value
-@Builder
-public class StompAccountUpdate {
-
-    private final long uid;
-    private final String currencyCode;
-    private final BigDecimal amount;
-    private final long timestamp;
-
+public record StompAccountUpdate(
+        UUID uid,
+        String currencyCode,
+        BigDecimal amount,
+        long timestamp) {
 }

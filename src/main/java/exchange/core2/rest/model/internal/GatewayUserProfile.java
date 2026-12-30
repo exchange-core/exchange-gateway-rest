@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,32 +20,33 @@ import exchange.core2.core.common.Order;
 import exchange.core2.rest.commands.RestApiPlaceOrder;
 import exchange.core2.rest.events.MatchingRole;
 import exchange.core2.rest.model.api.GatewayOrderState;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.agrona.collections.MutableReference;
-
 
 /**
- * Thread safe
+ * Thread-safe per-user order tracking.
  */
-@Slf4j
 public class GatewayUserProfile {
 
-    // orders in status NEW/ACTIVE status
-    private final Map<Long, GatewayOrder> openOrders = new HashMap<>();
+    private static final Logger log = LoggerFactory.getLogger(GatewayUserProfile.class);
 
-    // orders in other statuses
-    private final Map<Long, GatewayOrder> ordersHistory = new HashMap<>();
+    // orders in NEW/ACTIVE/PARTIALLY_FILLED status
+    private final Map<UUID, GatewayOrder> openOrders = new HashMap<>();
 
-    public synchronized Map<Long, Integer> findUserCookies(final Stream<Order> activeOrders) {
+    // orders in terminal statuses
+    private final Map<UUID, GatewayOrder> ordersHistory = new HashMap<>();
+
+    public synchronized Map<UUID, Integer> findUserCookies(final Stream<Order> activeOrders) {
         return activeOrders
                 .map(Order::getOrderId)
                 .collect(Collectors.toMap(
@@ -53,36 +54,36 @@ public class GatewayUserProfile {
                         orderId -> openOrders.get(orderId).getUserCookie()));
     }
 
-    public synchronized void addNewOrder(long orderId, String symbol, RestApiPlaceOrder restApiPlaceOrder) {
-
-        GatewayOrder order = GatewayOrder.builder()
-                .orderId(orderId)
-                .userCookie(restApiPlaceOrder.getUserCookie())
-                .price(restApiPlaceOrder.getPrice())
-                .size(restApiPlaceOrder.getSize())
-                .orderType(restApiPlaceOrder.getOrderType())
-                .action(restApiPlaceOrder.getAction())
-                .filled(0)
-                .symbol(symbol)
-                .state(GatewayOrderState.NEW)
-                .build();
+    public synchronized void addNewOrder(UUID orderId, String symbol, RestApiPlaceOrder restApiPlaceOrder) {
+        GatewayOrder order = new GatewayOrder(
+                orderId,
+                restApiPlaceOrder.userCookie(),
+                restApiPlaceOrder.size(),
+                restApiPlaceOrder.action(),
+                restApiPlaceOrder.orderType(),
+                symbol,
+                restApiPlaceOrder.price(),
+                0,
+                GatewayOrderState.NEW);
 
         openOrders.put(orderId, order);
     }
 
-    public synchronized void activateOrder(long orderId) {
+    public synchronized void activateOrder(UUID orderId) {
         GatewayOrder gatewayOrder = openOrders.get(orderId);
-        gatewayOrder.setState(GatewayOrderState.ACTIVE);
+        if (gatewayOrder != null) {
+            gatewayOrder.setState(GatewayOrderState.ACTIVE);
+        }
     }
 
     public synchronized void tradeOrder(
-            long orderId,
+            UUID orderId,
             long size,
             BigDecimal price,
             MatchingRole matchingRole,
             long timestamp,
-            long counterOrderId,
-            long counterPartyUid,
+            UUID counterOrderId,
+            UUID counterPartyUid,
             Consumer<GatewayOrder> notifier) {
 
         final GatewayOrder gatewayOrder = openOrders.get(orderId);
@@ -100,34 +101,26 @@ public class GatewayUserProfile {
             log.debug("MOVED order {} into history section", orderId);
         }
 
-        gatewayOrder.getDeals().add(GatewayDeal.builder()
-                .size(size)
-                .price(price)
-                .matchingRole(matchingRole)
-                .timestamp(timestamp)
-                .counterOrderId(counterOrderId)
-                .counterPartyUid(counterPartyUid)
-                .build());
+        gatewayOrder.getDeals().add(new GatewayDeal(
+                size,
+                price,
+                matchingRole,
+                timestamp,
+                counterOrderId,
+                counterPartyUid));
 
         notifier.accept(gatewayOrder);
     }
 
-    public synchronized void rejectOrder(MutableReference<RejectEvent> evt, Consumer<GatewayOrder> notifier) {
-        GatewayOrder gatewayOrder = openOrders.remove(evt.ref.orderId);
+    public synchronized void rejectOrder(RejectEvent evt, Consumer<GatewayOrder> notifier) {
+        GatewayOrder gatewayOrder = openOrders.remove(evt.orderId);
         gatewayOrder.setState(GatewayOrderState.REJECTED);
-        ordersHistory.put(evt.ref.orderId, gatewayOrder);
-        log.debug("MOVED order {} into history section", evt.ref.orderId);
+        ordersHistory.put(evt.orderId, gatewayOrder);
+        log.debug("MOVED order {} into history section", evt.orderId);
         notifier.accept(gatewayOrder);
     }
-//    btc-usdt
-//    Ask:   3: 9000
 
-//    Bid:  5: 9100   IOC
-//    9000 : 3 ,  2 cancel
-//2: reject  1
-//3: trade   2
-
-    public synchronized void cancelOrder(long orderId, Consumer<GatewayOrder> notifier) {
+    public synchronized void cancelOrder(UUID orderId, Consumer<GatewayOrder> notifier) {
         GatewayOrder gatewayOrder = openOrders.remove(orderId);
         ordersHistory.put(orderId, gatewayOrder);
         gatewayOrder.setState(GatewayOrderState.CANCELLED);
@@ -135,8 +128,7 @@ public class GatewayUserProfile {
         notifier.accept(gatewayOrder);
     }
 
-
-    public synchronized void updateOrderPrice(long orderId, BigDecimal newPrice, Consumer<GatewayOrder> notifier) {
+    public synchronized void updateOrderPrice(UUID orderId, BigDecimal newPrice, Consumer<GatewayOrder> notifier) {
         GatewayOrder gatewayOrder = openOrders.get(orderId);
         ordersHistory.put(orderId, gatewayOrder);
         gatewayOrder.setPrice(newPrice);
@@ -144,6 +136,6 @@ public class GatewayUserProfile {
     }
 
     public synchronized <T> List<T> mapHistoryOrders(Function<GatewayOrder, T> mapper) {
-        return ordersHistory.values().stream().map(mapper).collect(Collectors.toList());
+        return ordersHistory.values().stream().map(mapper).toList();
     }
 }

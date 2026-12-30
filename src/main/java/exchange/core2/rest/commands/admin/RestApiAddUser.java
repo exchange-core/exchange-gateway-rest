@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,21 +15,9 @@
  */
 package exchange.core2.rest.commands.admin;
 
+import java.util.UUID;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.Getter;
-
-@Getter
-public final class RestApiAddUser {
-
-    private final long uid;
-
-    @JsonCreator
-    public RestApiAddUser(@JsonProperty("uid") long uid) {
-
-        this.uid = uid;
-    }
+public record RestApiAddUser(UUID uid) {
 
     @Override
     public String toString() {

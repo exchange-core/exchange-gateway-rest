@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,45 +21,47 @@ import exchange.core2.rest.events.RestGenericResponse;
 import exchange.core2.rest.model.api.RestApiBar;
 import exchange.core2.rest.model.api.TimeFrame;
 import exchange.core2.rest.model.internal.GatewayBarStatic;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.stream.Collectors;
-
-@Slf4j
 @RestController
-@RequestMapping(value = "syncTradeApi/v1/", produces = MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8")
-public class SyncTradeChartsApiController {
+@RequestMapping(value = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
+public class TradeChartsController {
 
-    @Autowired
-    private GatewayState gatewayState;
+    private static final Logger log = LoggerFactory.getLogger(TradeChartsController.class);
 
-    @RequestMapping(value = "symbols/{symbol}/bars/{timeFrame}", method = RequestMethod.GET)
-    public ResponseEntity<RestGenericResponse> getBars(
+    private final GatewayState gatewayState;
+
+    public TradeChartsController(GatewayState gatewayState) {
+        this.gatewayState = gatewayState;
+    }
+
+    @GetMapping("/symbols/{symbol}/bars/{timeFrame}")
+    public ResponseEntity<RestGenericResponse<?>> getBars(
             @PathVariable String symbol,
             @PathVariable TimeFrame timeFrame) {
+
         log.info("GET BARS >>> {} - {}", symbol, timeFrame);
 
         return gatewayState.getBars(symbol, 100, timeFrame)
                 .map(bars -> RestControllerHelper.successResponse(
                         bars.stream()
                                 .map((GatewayBarStatic bar) -> new RestApiBar(
-                                        bar.getOpen(),
-                                        bar.getHigh(),
-                                        bar.getLow(),
-                                        bar.getClose(),
-                                        bar.getVolume(),
-                                        bar.getTimestamp()))
-                                .collect(Collectors.toList()),
+                                        bar.open(),
+                                        bar.high(),
+                                        bar.low(),
+                                        bar.close(),
+                                        bar.volume(),
+                                        bar.timestamp()))
+                                .toList(),
                         HttpStatus.OK))
                 .orElseGet(() -> RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404));
     }
-
 }

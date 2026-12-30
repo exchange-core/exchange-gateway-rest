@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,18 +15,12 @@
  */
 package exchange.core2.rest.model.api;
 
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalUnit;
 
-@AllArgsConstructor
-@Getter
 public enum TimeFrame {
 
-    // TODO fix 5,15,4 values
     M1(Duration.ofMinutes(1), ChronoUnit.MINUTES),
     M5(Duration.ofMinutes(5), ChronoUnit.MINUTES),
     M15(Duration.ofMinutes(15), ChronoUnit.MINUTES),
@@ -37,4 +31,17 @@ public enum TimeFrame {
 
     private final Duration duration;
     private final TemporalUnit truncateUnit;
+
+    TimeFrame(Duration duration, TemporalUnit truncateUnit) {
+        this.duration = duration;
+        this.truncateUnit = truncateUnit;
+    }
+
+    public Duration getDuration() {
+        return duration;
+    }
+
+    public TemporalUnit getTruncateUnit() {
+        return truncateUnit;
+    }
 }

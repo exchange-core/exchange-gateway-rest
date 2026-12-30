@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,20 +15,9 @@
  */
 package exchange.core2.rest.model.internal;
 
-
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-
-@Builder
-@AllArgsConstructor
-public final class GatewayAssetSpec {
-
-    public final String assetCode;
-    public final int assetId;
-    public final int scale; // asset scale - normally 2 for currencies, 8 for BTC, etc
-
-    // TODO lifecycle - new, active, ceased
-    public final boolean active;
-
+public record GatewayAssetSpec(
+        String assetCode,
+        int assetId,
+        int scale,
+        boolean active) {
 }

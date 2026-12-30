@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,19 +18,10 @@ package exchange.core2.rest;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-
 @SpringBootApplication
 public class RestGatewayApplication {
+
     public static void main(String[] args) {
         SpringApplication.run(RestGatewayApplication.class, args);
     }
-
-
-    //    @Bean
-    //    public Consumer<OrderCommand> resultsConsumer() {
-    //        return cmd -> {
-    //            System.out.println(">>>" + cmd);
-    //        };
-    //    }
-
 }

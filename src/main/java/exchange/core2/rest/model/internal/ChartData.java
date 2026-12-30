@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,16 +16,15 @@
 package exchange.core2.rest.model.internal;
 
 import exchange.core2.rest.model.api.TimeFrame;
-import lombok.NoArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.util.List;
 import java.util.concurrent.LinkedBlockingQueue;
 
-
-@NoArgsConstructor
-@Slf4j
 public class ChartData {
+
+    private static final Logger log = LoggerFactory.getLogger(ChartData.class);
 
     private final BarsData bars = new BarsData(TimeFrame.M1);
 
@@ -33,29 +32,19 @@ public class ChartData {
 
     private volatile boolean flushingTicks = false;
 
-    /**
-     * Thread safe
-     */
     public void addTicks(List<TickRecord> ticksToAdd) {
         ticksQueue.addAll(ticksToAdd);
     }
 
-    /**
-     * Thread safe
-     */
     public List<GatewayBarStatic> getBarsData(int barsNum, TimeFrame timeFrame) {
-
-        // TODO can return older result for second requester
+        // TODO drain queue, support all timeframes, and protect getRecentBars under lock
         if (!ticksQueue.isEmpty() && !flushingTicks) {
-
             log.debug("Flushing ticks...");
-
-            // flush ticks queue if needed
             flushingTicks = true;
             synchronized (bars) {
                 ticksQueue.forEach(tick -> {
                     log.debug("Tick: {}", tick);
-                    bars.addTick(tick.getPrice(), tick.getSize(), tick.getTimestamp());
+                    bars.addTick(tick.price(), tick.size(), tick.timestamp());
                 });
             }
             flushingTicks = false;

@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,25 +16,15 @@
 package exchange.core2.rest.model.internal;
 
 import exchange.core2.rest.events.MatchingRole;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.ToString;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
-@AllArgsConstructor
-@Builder
-@Getter
-@ToString
-public class GatewayDeal {
-
-    private final long size;
-    private final BigDecimal price;
-    private final MatchingRole matchingRole;
-    private final long timestamp;
-
-    // hidden from regular user
-    private final long counterOrderId;
-    private final long counterPartyUid;
+public record GatewayDeal(
+        long size,
+        BigDecimal price,
+        MatchingRole matchingRole,
+        long timestamp,
+        UUID counterOrderId,
+        UUID counterPartyUid) {
 }

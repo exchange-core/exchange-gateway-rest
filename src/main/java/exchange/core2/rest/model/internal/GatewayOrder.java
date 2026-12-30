@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -18,39 +18,111 @@ package exchange.core2.rest.model.internal;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 import exchange.core2.rest.model.api.GatewayOrderState;
-import lombok.*;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
-@AllArgsConstructor
-@Builder
-@Getter
-@ToString
-public class GatewayOrder {
+public final class GatewayOrder {
 
-    private final long orderId;
-
+    private final UUID orderId;
     private final int userCookie;
-
     private final long size;
     private final OrderAction action;
     private final OrderType orderType;
-
     private final String symbol;
-
-    // mutable fields
-
     private final List<GatewayDeal> deals = new ArrayList<>();
 
-    @Setter
     private BigDecimal price;
-
-    @Setter
     private long filled;
-
-    @Setter
     private GatewayOrderState state;
 
+    public GatewayOrder(
+            UUID orderId,
+            int userCookie,
+            long size,
+            OrderAction action,
+            OrderType orderType,
+            String symbol,
+            BigDecimal price,
+            long filled,
+            GatewayOrderState state) {
+        this.orderId = orderId;
+        this.userCookie = userCookie;
+        this.size = size;
+        this.action = action;
+        this.orderType = orderType;
+        this.symbol = symbol;
+        this.price = price;
+        this.filled = filled;
+        this.state = state;
+    }
+
+    public UUID getOrderId() {
+        return orderId;
+    }
+
+    public int getUserCookie() {
+        return userCookie;
+    }
+
+    public long getSize() {
+        return size;
+    }
+
+    public OrderAction getAction() {
+        return action;
+    }
+
+    public OrderType getOrderType() {
+        return orderType;
+    }
+
+    public String getSymbol() {
+        return symbol;
+    }
+
+    public List<GatewayDeal> getDeals() {
+        return deals;
+    }
+
+    public BigDecimal getPrice() {
+        return price;
+    }
+
+    public void setPrice(BigDecimal price) {
+        this.price = price;
+    }
+
+    public long getFilled() {
+        return filled;
+    }
+
+    public void setFilled(long filled) {
+        this.filled = filled;
+    }
+
+    public GatewayOrderState getState() {
+        return state;
+    }
+
+    public void setState(GatewayOrderState state) {
+        this.state = state;
+    }
+
+    @Override
+    public String toString() {
+        return "GatewayOrder{" +
+                "orderId=" + orderId +
+                ", userCookie=" + userCookie +
+                ", size=" + size +
+                ", action=" + action +
+                ", orderType=" + orderType +
+                ", symbol='" + symbol + '\'' +
+                ", price=" + price +
+                ", filled=" + filled +
+                ", state=" + state +
+                '}';
+    }
 }

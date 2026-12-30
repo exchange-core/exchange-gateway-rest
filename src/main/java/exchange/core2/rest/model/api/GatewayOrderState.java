@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,17 +15,11 @@
  */
 package exchange.core2.rest.model.api;
 
-import lombok.AllArgsConstructor;
-
-@AllArgsConstructor
 public enum GatewayOrderState {
-
     NEW,
-    //PENDING,
-    ACTIVE, // new or partiallyFiled
-    PARTIALLY_FILLED, // filled < size
-    COMPLETED, // filled = size
-    CANCELLED, // can be partially filled before cancelled, always check filled value
-    REJECTED // can be partially filled before rejected, always check filled value
-
+    ACTIVE,
+    PARTIALLY_FILLED,
+    COMPLETED,
+    CANCELLED,
+    REJECTED
 }

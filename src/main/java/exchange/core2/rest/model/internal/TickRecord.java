@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,20 +16,12 @@
 package exchange.core2.rest.model.internal;
 
 import exchange.core2.core.common.OrderAction;
-import lombok.AllArgsConstructor;
-import lombok.Getter;
-import lombok.ToString;
 
 import java.math.BigDecimal;
 
-@AllArgsConstructor
-@ToString
-@Getter
-public class TickRecord {
-
-    private BigDecimal price;
-    private long size;
-    private long timestamp;
-    private OrderAction action;
-
+public record TickRecord(
+        BigDecimal price,
+        long size,
+        long timestamp,
+        OrderAction action) {
 }

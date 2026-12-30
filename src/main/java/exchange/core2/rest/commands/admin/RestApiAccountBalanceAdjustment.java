@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,33 +15,12 @@
  */
 package exchange.core2.rest.commands.admin;
 
-
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.Getter;
-
 import java.math.BigDecimal;
 
-@Getter
-public final class RestApiAccountBalanceAdjustment {
-
-    //public final long uid;
-    public final long transactionId;
-    public final BigDecimal amount;
-    public final String currency;
-
-    @JsonCreator
-    public RestApiAccountBalanceAdjustment(
-            //@JsonProperty("uid") long uid,
-            @JsonProperty("transactionId") long transactionId,
-            @JsonProperty("amount") BigDecimal amount,
-            @JsonProperty("currency") String currency) {
-
-        //this.uid = uid;
-        this.transactionId = transactionId;
-        this.amount = amount;
-        this.currency = currency;
-    }
+public record RestApiAccountBalanceAdjustment(
+        long transactionId,
+        BigDecimal amount,
+        String currency) {
 
     @Override
     public String toString() {

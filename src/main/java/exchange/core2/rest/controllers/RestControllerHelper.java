@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,57 +15,60 @@
  */
 package exchange.core2.rest.controllers;
 
-import lombok.extern.slf4j.Slf4j;
 import exchange.core2.core.common.cmd.CommandResultCode;
 import exchange.core2.core.common.cmd.OrderCommand;
 import exchange.core2.rest.commands.ApiErrorCodes;
 import exchange.core2.rest.events.RestGenericResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import java.util.function.Supplier;
 
-@Slf4j
-public class RestControllerHelper {
+public final class RestControllerHelper {
 
-    public static ResponseEntity<RestGenericResponse> errorResponse(ApiErrorCodes errMessage, String... args) {
+    private static final Logger log = LoggerFactory.getLogger(RestControllerHelper.class);
 
-        RestGenericResponse<Object> response = RestGenericResponse.builder()
-                .ticket(0)
-                .gatewayResultCode(errMessage.gatewayErrorCode)
-                .coreResultCode(0)
-                .description(String.format(errMessage.errorDescription, (Object[]) args))
-                .build();
+    private RestControllerHelper() {
+    }
 
-        log.info("return error: " + response);
+    public static ResponseEntity<RestGenericResponse<?>> errorResponse(ApiErrorCodes errMessage, String... args) {
+        RestGenericResponse<Object> response = new RestGenericResponse<>(
+                0,
+                errMessage.gatewayErrorCode,
+                0,
+                String.format(errMessage.errorDescription, (Object[]) args),
+                null);
+
+        log.info("return error: {}", response);
 
         return ResponseEntity.status(errMessage.httpStatus).body(response);
     }
 
-    public static ResponseEntity<RestGenericResponse> coreResponse(OrderCommand cmd, Supplier<Object> successMapper, HttpStatus successCode) {
+    public static ResponseEntity<RestGenericResponse<?>> coreResponse(
+            OrderCommand cmd,
+            Supplier<Object> successMapper,
+            HttpStatus successCode) {
         CommandResultCode resultCode = cmd.resultCode;
         return ResponseEntity
                 .status(resultCode == CommandResultCode.SUCCESS ? successCode : HttpStatus.BAD_REQUEST)
-                .body(RestGenericResponse.builder()
-                        .ticket(0)
-                        .gatewayResultCode(0)
-                        .coreResultCode(resultCode.getCode())
-                        .data(successMapper.get())
-                        .description(resultCode.toString())
-                        .build());
+                .body(new RestGenericResponse<>(
+                        0,
+                        0,
+                        resultCode.getCode(),
+                        resultCode.toString(),
+                        successMapper.get()));
     }
 
-    public static ResponseEntity<RestGenericResponse> successResponse(Object data, HttpStatus code) {
+    public static ResponseEntity<RestGenericResponse<?>> successResponse(Object data, HttpStatus code) {
         return ResponseEntity
                 .status(code)
-                .body(RestGenericResponse.builder()
-                        .ticket(0)
-                        .gatewayResultCode(0)
-                        .coreResultCode(0)
-                        .data(data)
-                        //.description(null)
-                        .build());
-
+                .body(new RestGenericResponse<>(
+                        0,
+                        0,
+                        0,
+                        null,
+                        data));
     }
-
 }

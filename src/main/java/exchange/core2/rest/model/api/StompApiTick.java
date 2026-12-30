@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,31 +15,10 @@
  */
 package exchange.core2.rest.model.api;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.ToString;
-
 import java.math.BigDecimal;
 
-@ToString
-@Getter
-public class StompApiTick {
-
-    private final BigDecimal price;
-    private final long volume;
-    private final long timestamp;
-
-    @JsonCreator
-    @Builder
-    public StompApiTick(
-            @JsonProperty("price") BigDecimal price,
-            @JsonProperty("volume") long volume,
-            @JsonProperty("timestamp") long timestamp) {
-
-        this.price = price;
-        this.volume = volume;
-        this.timestamp = timestamp;
-    }
+public record StompApiTick(
+        BigDecimal price,
+        long volume,
+        long timestamp) {
 }

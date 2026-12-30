@@ -1,64 +1,46 @@
+/*
+ * Copyright 2019-2026 Maksim Zheravin
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 package exchange.core2.rest.support;
 
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.http.HttpMessageConverters;
+import jakarta.annotation.PostConstruct;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
-import org.springframework.mock.http.MockHttpOutputMessage;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
+import tools.jackson.databind.ObjectMapper;
 
-import javax.annotation.PostConstruct;
-import java.io.IOException;
-import java.nio.charset.Charset;
+public abstract class TestSupport {
 
-@Slf4j
-public class TestSupport {
+    protected static final MediaType APPLICATION_JSON = MediaType.APPLICATION_JSON;
 
+    private final WebApplicationContext webApplicationContext;
+    protected final ObjectMapper objectMapper;
     protected MockMvc mockMvc;
 
-    protected MediaType applicationJson = new MediaType(
-            MediaType.APPLICATION_JSON.getType(),
-            MediaType.APPLICATION_JSON.getSubtype(),
-            Charset.forName("utf8")
-    );
+    protected TestSupport(WebApplicationContext webApplicationContext, ObjectMapper objectMapper) {
+        this.webApplicationContext = webApplicationContext;
+        this.objectMapper = objectMapper;
+    }
 
     @PostConstruct
-    public void setup() throws Exception {
-
+    public void setup() {
         this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
-
-//        this.mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).addFilters((servletRequest, servletResponse, filterChain) -> {
-//
-//            log.info("servletRequest={}", servletRequest);
-//            log.info("servletResponse={}", servletResponse);
-//            log.info("filterChain={}", filterChain);
-//
-//        }).build();
     }
 
-    protected HttpMessageConverter mappingJackson2HttpMessageConverter;
-
-    @Autowired
-    protected WebApplicationContext webApplicationContext;
-
-    @Autowired
-    public void setConverters(HttpMessageConverters converters) {
-        mappingJackson2HttpMessageConverter = converters.getConverters().stream()
-                .filter(converter -> converter instanceof MappingJackson2HttpMessageConverter)
-                .findFirst()
-                .orElseThrow((() -> new IllegalStateException("the JSON message converter can not be null")));
+    protected String json(Object object) {
+        return objectMapper.writeValueAsString(object);
     }
-
-    protected String json(Object object) throws IOException {
-        MockHttpOutputMessage mockHttpOutputMessage = new MockHttpOutputMessage();
-        //noinspection unchecked
-        mappingJackson2HttpMessageConverter.write(object, MediaType.APPLICATION_JSON, mockHttpOutputMessage);
-        return mockHttpOutputMessage.getBodyAsString();
-    }
-
-
 }

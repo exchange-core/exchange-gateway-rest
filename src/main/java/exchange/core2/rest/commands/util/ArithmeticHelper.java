@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,59 +15,42 @@
  */
 package exchange.core2.rest.commands.util;
 
-import lombok.extern.slf4j.Slf4j;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 
 import java.math.BigDecimal;
 
-@Slf4j
-public class ArithmeticHelper {
+public final class ArithmeticHelper {
+
+    private ArithmeticHelper() {
+    }
 
     /**
      * Convert price for one lot (order book price) from core long to BigDecimal.
-     *
-     * @param price      core price
-     * @param symbolSpec gateway symbol spec
-     * @return big decimal value
      */
     public static BigDecimal fromLongPrice(long price, GatewaySymbolSpec symbolSpec) {
-
-        //log.debug("symbolSpec.quoteCurrency.scale={}",symbolSpec.quoteCurrency.scale);
-        //log.debug("symbolSpec.stepSize={}",symbolSpec.stepSize);
-        //BigDecimal res = BigDecimal.valueOf(price).scaleByPowerOfTen(symbolSpec.quoteCurrency.scale).multiply(symbolSpec.stepSize);
-        BigDecimal res = BigDecimal.valueOf(price).scaleByPowerOfTen(-symbolSpec.quoteCurrency.scale);
-        //log.debug("res={}",res);
-        return res;
+        return BigDecimal.valueOf(price).scaleByPowerOfTen(-symbolSpec.quoteCurrency().scale());
     }
 
-    public static BigDecimal fromLongPrice(long price, GatewayAssetSpec assetSpecSpec) {
-        return BigDecimal.valueOf(price).scaleByPowerOfTen(-assetSpecSpec.scale);
+    public static BigDecimal fromLongPrice(long price, GatewayAssetSpec assetSpec) {
+        return BigDecimal.valueOf(price).scaleByPowerOfTen(-assetSpec.scale());
     }
 
     public static BigDecimal toBaseUnits(BigDecimal price, GatewayAssetSpec assetSpec) {
-        return price.scaleByPowerOfTen(assetSpec.scale);
+        return price.scaleByPowerOfTen(assetSpec.scale());
     }
 
     /**
-     * Check if BigDecimal is integer value and >=0
-     *
-     * @param value - value to examine
-     * @return tre if it is integer and not negative
+     * Check if BigDecimal is an integer value and >= 0.
      */
     public static boolean isIntegerNotNegativeValue(BigDecimal value) {
-        //log.debug("value={} scale()={}", value, value.stripTrailingZeros().scale());
         return value.compareTo(BigDecimal.ZERO) >= 0 && value.stripTrailingZeros().scale() <= 0;
     }
 
     /**
-     * Check if BigDecimal is integer value and >0
-     *
-     * @param value - value to examine
-     * @return tre if it is integer and positive
+     * Check if BigDecimal is an integer value and > 0.
      */
     public static boolean isIntegerPositiveNotZeroValue(BigDecimal value) {
-        //log.debug("value={} scale()={}", value, value.stripTrailingZeros().scale());
         return value.compareTo(BigDecimal.ZERO) > 0 && value.stripTrailingZeros().scale() <= 0;
     }
 

@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,127 +29,113 @@ import exchange.core2.rest.commands.util.ArithmeticHelper;
 import exchange.core2.rest.events.RestGenericResponse;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
-@Slf4j
 @RestController
-@RequestMapping(value = "syncAdminApi/v1/", produces = MediaType.APPLICATION_JSON_VALUE + ";charset=UTF-8")
-public class SyncAdminApiSymbolsController {
+@RequestMapping(value = "/admin/v1", produces = MediaType.APPLICATION_JSON_VALUE)
+public class AdminSymbolsController {
 
-    @Autowired
-    private ExchangeCore exchangeCore;
+    private static final Logger log = LoggerFactory.getLogger(AdminSymbolsController.class);
 
-    @Autowired
-    private GatewayState gatewayState;
+    private final ExchangeCore exchangeCore;
+    private final GatewayState gatewayState;
 
-
-    @RequestMapping(value = "assets", method = RequestMethod.POST)
-    public ResponseEntity<RestGenericResponse> createAsset(@RequestBody RestApiAdminAsset request) throws ExecutionException, InterruptedException {
-
-        log.info(">>> ADD ASSET {}", request);
-
-        // TODO Publish through bus
-        final GatewayAssetSpec spec = GatewayAssetSpec.builder()
-                .assetCode(request.assetCode)
-                .assetId(request.assetId)
-                .scale(request.scale)
-                .active(true) // TODO set to INACTIVE
-                .build();
-
-        if (!gatewayState.registerNewAsset(spec)) {
-            log.warn("Can not add asset, already exists");
-            return RestControllerHelper.errorResponse(ApiErrorCodes.ASSET_ALREADY_EXISTS);
-        } else {
-            return RestControllerHelper.successResponse(request, HttpStatus.CREATED);
-        }
+    public AdminSymbolsController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+        this.exchangeCore = exchangeCore;
+        this.gatewayState = gatewayState;
     }
 
-    @RequestMapping(value = "symbols", method = RequestMethod.POST)
-    public ResponseEntity<RestGenericResponse> createSymbol(@RequestBody RestApiAddSymbol request) throws ExecutionException, InterruptedException {
+    @PostMapping("/assets")
+    public ResponseEntity<RestGenericResponse<?>> createAsset(@RequestBody RestApiAdminAsset request) {
+        log.info(">>> ADD ASSET {}", request);
+
+        final GatewayAssetSpec spec = new GatewayAssetSpec(
+                request.assetCode(),
+                request.assetId(),
+                request.scale(),
+                true);
+
+        if (!gatewayState.registerNewAsset(spec)) {
+            log.warn("Cannot add asset, already exists: {}", request.assetCode());
+            return RestControllerHelper.errorResponse(ApiErrorCodes.ASSET_ALREADY_EXISTS);
+        }
+        return RestControllerHelper.successResponse(request, HttpStatus.CREATED);
+    }
+
+    @PostMapping("/symbols")
+    public ResponseEntity<RestGenericResponse<?>> createSymbol(@RequestBody RestApiAddSymbol request)
+            throws ExecutionException, InterruptedException {
 
         log.info("ADD SYMBOL >>> {}", request);
 
-        // TODO Publish through bus
-
-        final GatewayAssetSpec baseAsset = gatewayState.getAssetSpec(request.baseAsset);
+        final GatewayAssetSpec baseAsset = gatewayState.getAssetSpec(request.baseAsset());
         if (baseAsset == null) {
-            log.warn("UNKNOWN_BASE_ASSET : " + request.baseAsset);
+            log.warn("UNKNOWN_BASE_ASSET : {}", request.baseAsset());
             return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_BASE_ASSET);
         }
 
-        final GatewayAssetSpec quoteCurrency = gatewayState.getAssetSpec(request.quoteCurrency);
+        final GatewayAssetSpec quoteCurrency = gatewayState.getAssetSpec(request.quoteCurrency());
         if (quoteCurrency == null) {
-            log.warn("UNKNOWN_QUOTE_CURRENCY : " + request.quoteCurrency);
+            log.warn("UNKNOWN_QUOTE_CURRENCY : {}", request.quoteCurrency());
             return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_QUOTE_CURRENCY);
         }
 
-        // TODO validations
-        final int symbolId = request.symbolId;
+        final int symbolId = request.symbolId();
 
-        // lot size in base asset units
-        final BigDecimal lotSizeInBaseAssetUnits = request.lotSize.scaleByPowerOfTen(baseAsset.scale);
+        final BigDecimal lotSizeInBaseAssetUnits = request.lotSize().scaleByPowerOfTen(baseAsset.scale());
         if (!ArithmeticHelper.isIntegerPositiveNotZeroValue(lotSizeInBaseAssetUnits)) {
             return RestControllerHelper.errorResponse(
                     ApiErrorCodes.INVALID_CONFIGURATION,
                     "lot size must be integer and positive when converted to base asset units: " + lotSizeInBaseAssetUnits);
         }
 
-        // step size in quote currency units
-        final BigDecimal stepSizeInQuoteCurrencyUnits = request.stepSize.scaleByPowerOfTen(quoteCurrency.scale);
+        final BigDecimal stepSizeInQuoteCurrencyUnits = request.stepSize().scaleByPowerOfTen(quoteCurrency.scale());
         if (!ArithmeticHelper.isIntegerPositiveNotZeroValue(stepSizeInQuoteCurrencyUnits)) {
             return RestControllerHelper.errorResponse(
                     ApiErrorCodes.INVALID_CONFIGURATION,
                     "step size must be integer and positive when converted to quote currency units: " + stepSizeInQuoteCurrencyUnits);
         }
 
-        // taker fee in quote currency units
-        final BigDecimal takerFeeInQuoteCurrencyUnits = request.takerFee.scaleByPowerOfTen(quoteCurrency.scale);
+        final BigDecimal takerFeeInQuoteCurrencyUnits = request.takerFee().scaleByPowerOfTen(quoteCurrency.scale());
         if (!ArithmeticHelper.isIntegerNotNegativeValue(takerFeeInQuoteCurrencyUnits)) {
             return RestControllerHelper.errorResponse(
                     ApiErrorCodes.INVALID_CONFIGURATION,
                     "taker fee must be integer and not negative when converted to quote currency units: " + takerFeeInQuoteCurrencyUnits);
         }
 
-        // maker fee in quote currency units
-        final BigDecimal makerFeeInQuoteCurrencyUnits = request.makerFee.scaleByPowerOfTen(quoteCurrency.scale);
+        final BigDecimal makerFeeInQuoteCurrencyUnits = request.makerFee().scaleByPowerOfTen(quoteCurrency.scale());
         if (!ArithmeticHelper.isIntegerNotNegativeValue(makerFeeInQuoteCurrencyUnits)) {
             return RestControllerHelper.errorResponse(
                     ApiErrorCodes.INVALID_CONFIGURATION,
                     "maker fee must be integer and not negative when converted to quote currency units: " + makerFeeInQuoteCurrencyUnits);
         }
 
-        // maker/taker fee invariant validation
         if (takerFeeInQuoteCurrencyUnits.longValue() < makerFeeInQuoteCurrencyUnits.longValue()) {
             return RestControllerHelper.errorResponse(
                     ApiErrorCodes.INVALID_CONFIGURATION,
                     "taker fee " + takerFeeInQuoteCurrencyUnits + " can not be less than maker fee " + makerFeeInQuoteCurrencyUnits);
         }
 
-        // margin buy in quote currency units
-        final BigDecimal marginBuyInQuoteCurrencyUnits = request.marginBuy.scaleByPowerOfTen(quoteCurrency.scale);
-        final BigDecimal marginSellInQuoteCurrencyUnits = request.marginSell.scaleByPowerOfTen(quoteCurrency.scale);
+        final BigDecimal marginBuyInQuoteCurrencyUnits = request.marginBuy().scaleByPowerOfTen(quoteCurrency.scale());
+        final BigDecimal marginSellInQuoteCurrencyUnits = request.marginSell().scaleByPowerOfTen(quoteCurrency.scale());
 
         log.debug("MARGIN {} {}", marginBuyInQuoteCurrencyUnits, marginSellInQuoteCurrencyUnits);
-        if (request.symbolType == SymbolType.CURRENCY_EXCHANGE_PAIR) {
-            // margin must be zero in exchange mode
+        if (request.symbolType() == SymbolType.CURRENCY_EXCHANGE_PAIR) {
             if (!ArithmeticHelper.isZero(marginBuyInQuoteCurrencyUnits) || !ArithmeticHelper.isZero(marginSellInQuoteCurrencyUnits)) {
                 return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_CONFIGURATION, "margin must be zero in exchange mode");
             }
-
         } else {
-
             if (!ArithmeticHelper.isIntegerPositiveNotZeroValue(marginBuyInQuoteCurrencyUnits)) {
                 return RestControllerHelper.errorResponse(
                         ApiErrorCodes.INVALID_CONFIGURATION,
@@ -162,33 +148,32 @@ public class SyncAdminApiSymbolsController {
             }
         }
 
-        final GatewaySymbolSpec spec = GatewaySymbolSpec.builder()
-                .symbolId(symbolId)
-                .symbolCode(request.symbolCode)
-                .symbolType(request.symbolType)
-                .baseAsset(baseAsset)
-                .quoteCurrency(quoteCurrency)
-                .lotSize(request.lotSize)
-                .stepSize(request.stepSize)
-                .takerFee(request.takerFee)
-                .makerFee(request.makerFee)
-                .marginBuy(request.marginBuy)
-                .marginSell(request.marginSell)
-                .priceHighLimit(request.priceHighLimit)
-                .priceLowLimit(request.priceLowLimit)
-                .status(GatewaySymbolSpec.GatewaySymbolLifecycle.NEW)
-                .build();
+        final GatewaySymbolSpec spec = new GatewaySymbolSpec(
+                symbolId,
+                request.symbolCode(),
+                request.symbolType(),
+                baseAsset,
+                quoteCurrency,
+                request.lotSize(),
+                request.stepSize(),
+                request.takerFee(),
+                request.makerFee(),
+                request.marginBuy(),
+                request.marginSell(),
+                request.priceHighLimit(),
+                request.priceLowLimit(),
+                GatewaySymbolSpec.GatewaySymbolLifecycle.NEW);
 
         if (!gatewayState.registerNewSymbol(spec)) {
-            log.warn("SYMBOL_ALREADY_EXISTS : id={} code={}", symbolId, request.symbolCode);
+            log.warn("SYMBOL_ALREADY_EXISTS : id={} code={}", symbolId, request.symbolCode());
             return RestControllerHelper.errorResponse(ApiErrorCodes.SYMBOL_ALREADY_EXISTS);
         }
 
         final CoreSymbolSpecification coreSpec = CoreSymbolSpecification.builder()
                 .symbolId(symbolId)
-                .type(request.symbolType)
-                .baseCurrency(baseAsset.assetId)
-                .quoteCurrency(quoteCurrency.assetId)
+                .type(request.symbolType())
+                .baseCurrency(baseAsset.assetId())
+                .quoteCurrency(quoteCurrency.assetId())
                 .baseScaleK(lotSizeInBaseAssetUnits.longValue())
                 .quoteScaleK(stepSizeInQuoteCurrencyUnits.longValue())
                 .takerFee(takerFeeInQuoteCurrencyUnits.longValue())
@@ -202,21 +187,12 @@ public class SyncAdminApiSymbolsController {
         BatchAddSymbolsCommand batchAddSymbols = new BatchAddSymbolsCommand(coreSpec);
 
         ExchangeApi api = exchangeCore.getApi();
-        CompletableFuture<OrderCommand> future = new CompletableFuture<>();
-
-        api.submitBinaryCommandAsync(batchAddSymbols, 123567, future::complete);
-
-        //asyncCoreResponseCreated(asyncResponse, newSpec, cmd2.resultCode);
-
-        OrderCommand orderCommand = future.get();
+        OrderCommand orderCommand = api.submitBinaryCommandAsync(batchAddSymbols, 123567, OrderCommand::copy).get();
 
         log.info("<<< ADD SYMBOL {}", orderCommand);
 
         GatewaySymbolSpec newSpec = gatewayState.activateSymbol(symbolId);
 
         return RestControllerHelper.coreResponse(orderCommand, () -> newSpec, HttpStatus.CREATED);
-
     }
-
-
 }

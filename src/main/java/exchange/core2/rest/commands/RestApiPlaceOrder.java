@@ -1,5 +1,5 @@
 /*
- * Copyright 2019 Maksim Zheravin
+ * Copyright 2019-2026 Maksim Zheravin
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,43 +15,31 @@
  */
 package exchange.core2.rest.commands;
 
-
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
-import lombok.Getter;
 
 import java.math.BigDecimal;
+import java.util.UUID;
 
-@Getter
-public final class RestApiPlaceOrder {
+public record RestApiPlaceOrder(
+        UUID orderId,
+        BigDecimal price,
+        long size,
+        int userCookie,
+        OrderAction action,
+        OrderType orderType) {
 
-    private final BigDecimal price;
-    private final long size; // only integer sizes allowed
-
-    private final int userCookie;
-    private final OrderAction action;
-    private final OrderType orderType;
-
-    @JsonCreator
     public RestApiPlaceOrder(
-            @JsonProperty("price") BigDecimal price,
-            @JsonProperty("size") long size,
-            @JsonProperty("userCookie") int userCookie,
-            @JsonProperty("action") OrderAction action,
-            @JsonProperty("orderType") OrderType orderType) {
-
-        this.price = price;
-        this.size = size;
-        this.userCookie = userCookie;
-        this.action = action;
-        this.orderType = orderType;
+            BigDecimal price,
+            long size,
+            int userCookie,
+            OrderAction action,
+            OrderType orderType) {
+        this(null, price, size, userCookie, action, orderType);
     }
 
     @Override
     public String toString() {
-        return "[ADD " + (action == OrderAction.ASK ? 'A' : 'B') + orderType
-                + price + ":" + size + "]";
+        return "[ADD " + (action == OrderAction.ASK ? 'A' : 'B') + orderType + " " + price + ":" + size + "]";
     }
 }
