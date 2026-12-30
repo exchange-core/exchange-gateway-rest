@@ -122,6 +122,14 @@ class ITExchangeGatewayHttp {
 
     @Test
     @DirtiesContext
+    void shouldRefuseDuplicateUser() throws Exception {
+        final UUID uid = UUID.randomUUID();
+        gatewayTestClient.createUser(uid);
+        gatewayTestClient.createUserRefused(uid, CommandResultCode.USER_MGMT_USER_ALREADY_EXISTS.getCode());
+    }
+
+    @Test
+    @DirtiesContext
     void shouldAdjustUserBalance() throws Exception {
         UUID uid = UUID.randomUUID();
         gatewayTestClient.createUser(uid);

@@ -118,6 +118,14 @@ public class TestService extends TestSupport {
         log.debug("contentAsString={}", result.getResponse().getContentAsString());
     }
 
+    public void createUserRefused(UUID uid, int coreCode) throws Exception {
+        String url = ADMIN_API_V1 + "/users";
+        mockMvc.perform(post(url).content(json(new RestApiAddUser(uid))).contentType(APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(0)))
+                .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
+    }
+
     public void adjustUserBalance(UUID uid, String currency, BigDecimal amount, long transactionId) throws Exception {
         String url = ADMIN_API_V1 + "/users/" + uid + "/accounts";
         RestApiAccountBalanceAdjustment request = new RestApiAccountBalanceAdjustment(transactionId, amount, currency);
