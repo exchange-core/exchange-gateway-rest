@@ -54,7 +54,10 @@ public class GatewayUserProfile {
                         orderId -> openOrders.get(orderId).getUserCookie()));
     }
 
-    public synchronized void addNewOrder(UUID orderId, String symbol, RestApiPlaceOrder restApiPlaceOrder) {
+    /**
+     * @return false if the user already has an open order with this id
+     */
+    public synchronized boolean addNewOrder(UUID orderId, String symbol, RestApiPlaceOrder restApiPlaceOrder) {
         GatewayOrder order = new GatewayOrder(
                 orderId,
                 restApiPlaceOrder.userCookie(),
@@ -66,7 +69,14 @@ public class GatewayUserProfile {
                 0,
                 GatewayOrderState.NEW);
 
-        openOrders.put(orderId, order);
+        return openOrders.putIfAbsent(orderId, order) == null;
+    }
+
+    /**
+     * Forget an order that the core refused to accept.
+     */
+    public synchronized void discardOrder(UUID orderId) {
+        openOrders.remove(orderId);
     }
 
     public synchronized void activateOrder(UUID orderId) {

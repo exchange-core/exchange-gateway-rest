@@ -61,6 +61,15 @@ public class CommandEventsRouter implements ObjLongConsumer<OrderCommand> {
      */
     @Override
     public void accept(OrderCommand cmd, long seq) {
+        try {
+            handle(cmd, seq);
+        } catch (RuntimeException ex) {
+            // an exception thrown to the core stops it for all users
+            log.error("Failed to handle events of seq={} cmd={}", seq, cmd, ex);
+        }
+    }
+
+    private void handle(OrderCommand cmd, long seq) {
         log.debug("seq={} EVENT CMD: {}", seq, cmd);
 
         if (cmd.command == OrderCommandType.BINARY_DATA_COMMAND || cmd.command == OrderCommandType.BINARY_DATA_QUERY) {

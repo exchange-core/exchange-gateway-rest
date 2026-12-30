@@ -143,8 +143,11 @@ public class TestService extends TestSupport {
             OrderAction action,
             OrderType type) throws Exception {
 
+        return placeOrder(symbol, uid, new RestApiPlaceOrder(price, size, userCookie, action, type));
+    }
+
+    public UUID placeOrder(String symbol, UUID uid, RestApiPlaceOrder request) throws Exception {
         String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders", uid, symbol);
-        RestApiPlaceOrder request = new RestApiPlaceOrder(price, size, userCookie, action, type);
         String rawRequest = json(request);
         log.debug("request: \n{}", rawRequest);
 
@@ -160,6 +163,16 @@ public class TestService extends TestSupport {
 
         String orderId = JsonPath.parse(contentAsString).read("$.data.orderId", String.class);
         return UUID.fromString(orderId);
+    }
+
+    public void placeOrderRefused(String symbol, UUID uid, RestApiPlaceOrder request, int gatewayCode, int coreCode)
+            throws Exception {
+
+        String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders", uid, symbol);
+        mockMvc.perform(post(url).content(json(request)).contentType(APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)))
+                .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
     }
 
     public void moveOrder(UUID orderId, String symbol, UUID uid, BigDecimal price) throws Exception {

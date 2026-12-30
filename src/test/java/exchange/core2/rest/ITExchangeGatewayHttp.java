@@ -18,6 +18,9 @@ package exchange.core2.rest;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 import exchange.core2.core.common.SymbolType;
+import exchange.core2.core.common.cmd.CommandResultCode;
+import exchange.core2.rest.commands.ApiErrorCodes;
+import exchange.core2.rest.commands.RestApiPlaceOrder;
 import exchange.core2.rest.commands.admin.RestApiAddSymbol;
 import exchange.core2.rest.commands.admin.RestApiAdminAsset;
 import exchange.core2.rest.events.MatchingRole;
@@ -229,6 +232,103 @@ class ITExchangeGatewayHttp {
         assertThat(order.orderType(), is(OrderType.GTC));
         assertThat(order.symbol(), is(SYMBOL_XBTC_USDT));
         assertThat(order.deals().size(), is(0));
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldChargeOrderPriceWhenStepIsBiggerThanCurrencyUnit() throws Exception {
+        final UUID buyer = UUID.randomUUID();
+        final UUID seller = UUID.randomUUID();
+        createSymbolWithBigStep(buyer, seller);
+
+        final BigDecimal price = new BigDecimal("498.35");
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 2, 1, OrderAction.BID, OrderType.GTC);
+
+        assertThat(gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT).bidPrices().get(0), comparesEqualTo(price));
+        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().get(0).price(), comparesEqualTo(price));
+        assertThat(balance(buyer, "USDT"), comparesEqualTo(new BigDecimal("3.30")));
+
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 2, 1, OrderAction.ASK, OrderType.GTC);
+
+        assertThat(balance(buyer, "USDT"), comparesEqualTo(new BigDecimal("3.30")));
+        assertThat(balance(seller, "USDT"), comparesEqualTo(new BigDecimal("996.70")));
+        final RestApiOrder order = gatewayTestClient.getUserTradesHistory(buyer).orders().get(0);
+        assertThat(order.deals().get(0).price(), comparesEqualTo(price));
+
+        // not a multiple of the step
+        gatewayTestClient.placeOrderRefused(
+                SYMBOL_XBTC_USDT, buyer,
+                new RestApiPlaceOrder(new BigDecimal("1.01"), 1, 1, OrderAction.BID, OrderType.GTC),
+                ApiErrorCodes.INVALID_PRICE.gatewayErrorCode, 0);
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldRefuseDuplicateOrderIdAndKeepTrading() throws Exception {
+        final UUID buyer = UUID.randomUUID();
+        final UUID seller = UUID.randomUUID();
+        createSymbolWithBigStep(buyer, seller);
+
+        final UUID orderId = UUID.randomUUID();
+        final RestApiPlaceOrder tooBig = new RestApiPlaceOrder(
+                orderId, new BigDecimal("500"), 1000, 1, OrderAction.BID, OrderType.GTC);
+        final RestApiPlaceOrder valid = new RestApiPlaceOrder(
+                orderId, new BigDecimal("100"), 2, 1, OrderAction.BID, OrderType.GTC);
+
+        // the id can be used again after the core refused the order
+        gatewayTestClient.placeOrderRefused(
+                SYMBOL_XBTC_USDT, buyer, tooBig, 0, CommandResultCode.RISK_NSF.getCode());
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, valid);
+        gatewayTestClient.placeOrderRefused(
+                SYMBOL_XBTC_USDT, buyer, valid, ApiErrorCodes.ORDER_ALREADY_EXISTS.gatewayErrorCode, 0);
+
+        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
+
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT, seller, new BigDecimal("100"), 2, 1, OrderAction.ASK, OrderType.GTC);
+        assertThat(balance(seller, "USDT"), comparesEqualTo(new BigDecimal("200")));
+        assertThat(
+                gatewayTestClient.getUserTradesHistory(buyer).orders().get(0).state(),
+                is(GatewayOrderState.COMPLETED));
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldRefuseIncompleteOrderAndKeepTrading() throws Exception {
+        final UUID buyer = UUID.randomUUID();
+        createSymbolWithBigStep(buyer, UUID.randomUUID());
+
+        final BigDecimal price = new BigDecimal("100");
+        for (RestApiPlaceOrder incomplete : List.of(
+                new RestApiPlaceOrder(null, 1, 1, OrderAction.BID, OrderType.GTC),
+                new RestApiPlaceOrder(price, 1, 1, null, OrderType.GTC),
+                new RestApiPlaceOrder(price, 1, 1, OrderAction.BID, null))) {
+            gatewayTestClient.placeOrderRefused(
+                    SYMBOL_XBTC_USDT, buyer, incomplete, ApiErrorCodes.INCOMPLETE_ORDER.gatewayErrorCode, 0);
+        }
+
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 1, 1, OrderAction.BID, OrderType.GTC);
+        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
+    }
+
+    private void createSymbolWithBigStep(UUID buyer, UUID seller) throws Exception {
+        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
+        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 4));
+        gatewayTestClient.addSymbol(new RestApiAddSymbol(
+                SYMBOL_XBTC_USDT, 3199, SymbolType.CURRENCY_EXCHANGE_PAIR, "XBTC", "USDT",
+                new BigDecimal("0.1"), new BigDecimal("0.05"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("50000"), new BigDecimal("1")));
+        gatewayTestClient.createUser(buyer);
+        gatewayTestClient.createUser(seller);
+        gatewayTestClient.adjustUserBalance(buyer, "USDT", new BigDecimal("1000"), 1L);
+        gatewayTestClient.adjustUserBalance(seller, "XBTC", new BigDecimal("1"), 2L);
+    }
+
+    private BigDecimal balance(UUID uid, String currency) throws Exception {
+        return gatewayTestClient.getUserState(uid).accounts().stream()
+                .filter(account -> account.currency().equals(currency))
+                .findFirst().orElseThrow().balance();
     }
 
     @Test
