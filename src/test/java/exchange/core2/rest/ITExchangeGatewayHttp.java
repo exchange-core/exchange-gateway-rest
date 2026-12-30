@@ -276,8 +276,11 @@ class ITExchangeGatewayHttp {
                 orderId, new BigDecimal("100"), 2, 1, OrderAction.BID, OrderType.GTC);
 
         // the id can be used again after the core refused the order
+        // not enough funds is a command the core understood and refused, so the status tells it
+        // apart from a request the gateway could not read
         gatewayTestClient.placeOrderRefused(
-                SYMBOL_XBTC_USDT, buyer, tooBig, 0, CommandResultCode.RISK_NSF.getCode());
+                SYMBOL_XBTC_USDT, buyer, tooBig, 0, CommandResultCode.RISK_NSF.getCode(),
+                org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY);
         gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, valid);
         gatewayTestClient.placeOrderRefused(
                 SYMBOL_XBTC_USDT, buyer, valid, ApiErrorCodes.ORDER_ALREADY_EXISTS.gatewayErrorCode, 0);
