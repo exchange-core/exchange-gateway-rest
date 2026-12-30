@@ -19,6 +19,7 @@ import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 
 import java.math.BigDecimal;
+import java.util.OptionalLong;
 
 public final class ArithmeticHelper {
 
@@ -26,18 +27,30 @@ public final class ArithmeticHelper {
     }
 
     /**
-     * Convert price for one lot (order book price) from core long to BigDecimal.
+     * Convert price for one lot (order book price) from core price steps to quote currency.
      */
     public static BigDecimal fromLongPrice(long price, GatewaySymbolSpec symbolSpec) {
-        return BigDecimal.valueOf(price).scaleByPowerOfTen(-symbolSpec.quoteCurrency().scale());
+        return symbolSpec.stepSize().multiply(BigDecimal.valueOf(price)).setScale(symbolSpec.quoteCurrency().scale());
+    }
+
+    /**
+     * Convert price for one lot from quote currency to core price steps (core multiplies it by the step size).
+     *
+     * @return empty if the price is negative, too big, or not a multiple of the symbol step size
+     */
+    public static OptionalLong toLongPrice(BigDecimal price, GatewaySymbolSpec symbolSpec) {
+        final BigDecimal stepSize = symbolSpec.stepSize();
+        if (price.signum() < 0
+                || price.stripTrailingZeros().scale() > symbolSpec.quoteCurrency().scale()
+                || price.compareTo(stepSize.multiply(BigDecimal.valueOf(Long.MAX_VALUE))) > 0) {
+            return OptionalLong.empty();
+        }
+        final BigDecimal[] steps = price.divideAndRemainder(stepSize);
+        return steps[1].signum() == 0 ? OptionalLong.of(steps[0].longValueExact()) : OptionalLong.empty();
     }
 
     public static BigDecimal fromLongPrice(long price, GatewayAssetSpec assetSpec) {
         return BigDecimal.valueOf(price).scaleByPowerOfTen(-assetSpec.scale());
-    }
-
-    public static BigDecimal toBaseUnits(BigDecimal price, GatewayAssetSpec assetSpec) {
-        return price.scaleByPowerOfTen(assetSpec.scale());
     }
 
     /**

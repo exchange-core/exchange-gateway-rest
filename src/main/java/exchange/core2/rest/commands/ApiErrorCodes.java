@@ -27,7 +27,9 @@ public enum ApiErrorCodes {
     UNKNOWN_SYMBOL_404(1007, 404, "symbol not found"),
     INVALID_CONFIGURATION(1008, 400, "invalid configuration: %s"),
     INVALID_PRICE(1009, 400, "invalid price"),
-    UNKNOWN_USER_404(1010, 404, "unknown user");
+    UNKNOWN_USER_404(1010, 404, "unknown user"),
+    ORDER_ALREADY_EXISTS(1011, 400, "order with this id is already open"),
+    INCOMPLETE_ORDER(1012, 400, "order must have price, action and orderType");
 
     public final int gatewayErrorCode;
     public final int httpStatus;

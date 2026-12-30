@@ -18,6 +18,7 @@ package exchange.core2.rest.controllers;
 import exchange.core2.core.ExchangeApi;
 import exchange.core2.core.ExchangeCore;
 import exchange.core2.core.common.L2MarketData;
+import exchange.core2.core.common.cmd.CommandResultCode;
 import exchange.core2.core.common.cmd.OrderCommand;
 import exchange.core2.rest.GatewayState;
 import exchange.core2.rest.commands.ApiErrorCodes;
@@ -29,6 +30,7 @@ import exchange.core2.rest.model.api.GatewayOrderState;
 import exchange.core2.rest.model.api.RestApiOrder;
 import exchange.core2.rest.model.api.RestApiOrderBook;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
+import exchange.core2.rest.model.internal.GatewayUserProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -44,9 +46,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -117,17 +119,24 @@ public class TradeOrdersController {
             return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
         }
 
-        final BigDecimal priceInQuoteCurrencyUnits = ArithmeticHelper.toBaseUnits(
-                placeOrder.price(), symbolSpec.quoteCurrency());
-        if (!ArithmeticHelper.isIntegerNotNegativeValue(priceInQuoteCurrencyUnits)) {
+        // the core does not check them, an order without a type stops the matching engine
+        if (placeOrder.price() == null || placeOrder.action() == null || placeOrder.orderType() == null) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.INCOMPLETE_ORDER);
+        }
+
+        final OptionalLong priceInSteps = ArithmeticHelper.toLongPrice(placeOrder.price(), symbolSpec);
+        if (priceInSteps.isEmpty()) {
             return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_PRICE);
         }
 
-        final long price = priceInQuoteCurrencyUnits.longValue();
+        final long price = priceInSteps.getAsLong();
         final UUID orderId = placeOrder.orderId() != null ? placeOrder.orderId() : UUID.randomUUID();
 
         // Register before submitting so CommandEventsRouter sees the order even on immediate execution.
-        gatewayState.getOrCreateUserProfile(uid).addNewOrder(orderId, symbol, placeOrder);
+        final GatewayUserProfile userProfile = gatewayState.getOrCreateUserProfile(uid);
+        if (!userProfile.addNewOrder(orderId, symbol, placeOrder)) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.ORDER_ALREADY_EXISTS);
+        }
 
         ExchangeApi api = exchangeCore.getApi();
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
@@ -146,6 +155,10 @@ public class TradeOrdersController {
 
         OrderCommand orderCommand = future.get();
         log.info("<<< PLACE ORDER {}", orderCommand);
+
+        if (orderCommand.resultCode != CommandResultCode.SUCCESS) {
+            userProfile.discardOrder(orderId);
+        }
 
         RestApiOrder result = new RestApiOrder(
                 orderCommand.getOrderId(),
@@ -177,16 +190,15 @@ public class TradeOrdersController {
             return RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_SYMBOL_404);
         }
 
-        final BigDecimal priceInQuoteCurrencyUnits = ArithmeticHelper.toBaseUnits(
-                moveOrder.price(), symbolSpec.quoteCurrency());
-        if (!ArithmeticHelper.isIntegerNotNegativeValue(priceInQuoteCurrencyUnits)) {
+        final OptionalLong priceInSteps = ArithmeticHelper.toLongPrice(moveOrder.price(), symbolSpec);
+        if (priceInSteps.isEmpty()) {
             return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_PRICE);
         }
 
         ExchangeApi api = exchangeCore.getApi();
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
         api.moveOrder(
-                priceInQuoteCurrencyUnits.longValue(),
+                priceInSteps.getAsLong(),
                 orderId,
                 symbolSpec.symbolId(),
                 uid,
