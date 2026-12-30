@@ -4,12 +4,16 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Fallback;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+
+import java.util.UUID;
 
 @Configuration
 @EnableWebSecurity
@@ -37,7 +41,11 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/api/v1/ping", "/api/v1/time", "/api/v1/info", "/api/v1/symbols/**", "/actuator/health").permitAll()
                         .requestMatchers("/admin/v1/**").hasRole("ADMIN")
-                        .requestMatchers("/api/v1/users/{uid}/**").hasRole("ADMIN")
+                        .requestMatchers("/api/v1/users/{uid}/**").access((authentication, ctx) -> {
+                            String uidFromUrl = ctx.getVariables().get("uid");
+                            boolean allowed = isAdminOrOwner(authentication.get(), uidFromUrl);
+                            return new AuthorizationDecision(allowed);
+                        })
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(new TokenAuthenticationFilter(tokenResolver), UsernamePasswordAuthenticationFilter.class)
@@ -49,5 +57,23 @@ public class SecurityConfig {
     @ConditionalOnProperty(name = "exchange.gateway.security.enabled", havingValue = "true")
     public TokenResolver tokenResolver(ApiKeyProperties properties){
         return new ApiKeyTokenResolver(properties);
+    }
+
+    private boolean isAdminOrOwner(Authentication auth, String uid){
+        boolean admin = auth.getAuthorities().stream()
+                .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
+        if (admin){
+            return true;
+        }
+
+        if (!(auth.getPrincipal() instanceof GatewayPrincipal principal)){
+            return false;
+        }
+
+        try {
+            return UUID.fromString(uid).equals(principal.uid());
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
     }
 }
