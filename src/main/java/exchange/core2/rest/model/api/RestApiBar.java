@@ -17,6 +17,9 @@ package exchange.core2.rest.model.api;
 
 import java.math.BigDecimal;
 
+/**
+ * @param timestamp epoch milliseconds (UTC) of the start of the bar bucket
+ */
 public record RestApiBar(
         BigDecimal open,
         BigDecimal high,
