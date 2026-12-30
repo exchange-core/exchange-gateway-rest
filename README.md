@@ -26,7 +26,7 @@ Start the gateway locally on port `8080`:
 mvn spring-boot:run
 ```
 
-If running the packaged JAR directly, pass the JVM flags required by `exchange-core` (see `exchange.jvm.args` in `pom.xml`):
+To run the JAR from [Releases](https://github.com/exchange-core/exchange-gateway-rest/releases), pass the JVM flags required by `exchange-core` (see `exchange.jvm.args` in `pom.xml`):
 
 ```sh
 java \
@@ -40,12 +40,15 @@ java \
   --add-opens=java.base/sun.nio.ch=ALL-UNNAMED \
   --add-opens=java.base/jdk.internal.ref=ALL-UNNAMED \
   -Dchronicle.analytics.disable=true \
-  -jar target/exchange-gateway-rest-0.1.0-SNAPSHOT.jar
+  -jar exchange-gateway-rest-0.1.0.jar
 ```
+
+> [!WARNING]
+> There is no authentication yet, including the Admin API, and the state is kept in memory only. Do not expose the gateway to an untrusted network.
 
 ## API overview
 
-All user IDs (`uid`) and order IDs (`orderId`) are `UUID` strings.
+All user IDs (`uid`) and order IDs (`orderId`) are `UUID` strings. Order `size` is in lots, `price` is for one lot and must be a multiple of the symbol `stepSize`.
 
 ### Admin API (`/admin/v1`)
 
