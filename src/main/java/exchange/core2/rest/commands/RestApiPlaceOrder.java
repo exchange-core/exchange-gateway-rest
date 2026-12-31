@@ -15,6 +15,7 @@
  */
 package exchange.core2.rest.commands;
 
+import jakarta.validation.constraints.Positive;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 
@@ -24,14 +25,14 @@ import java.util.UUID;
 public record RestApiPlaceOrder(
         UUID orderId,
         BigDecimal price,
-        long size,
+        @Positive long size,
         int userCookie,
         OrderAction action,
         OrderType orderType) {
 
     public RestApiPlaceOrder(
             BigDecimal price,
-            long size,
+            @Positive long size,
             int userCookie,
             OrderAction action,
             OrderType orderType) {

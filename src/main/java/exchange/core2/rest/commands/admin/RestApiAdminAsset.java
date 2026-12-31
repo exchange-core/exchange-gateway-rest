@@ -15,10 +15,13 @@
  */
 package exchange.core2.rest.commands.admin;
 
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.PositiveOrZero;
+
 public record RestApiAdminAsset(
-        String assetCode,
+        @NotBlank String assetCode,
         int assetId,
-        int scale) {
+        @PositiveOrZero int scale) {
 
     @Override
     public String toString() {

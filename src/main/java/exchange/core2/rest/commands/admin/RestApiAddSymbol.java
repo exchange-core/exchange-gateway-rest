@@ -15,16 +15,18 @@
  */
 package exchange.core2.rest.commands.admin;
 
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import exchange.core2.core.common.SymbolType;
 
 import java.math.BigDecimal;
 
 public record RestApiAddSymbol(
-        String symbolCode,
+        @NotBlank String symbolCode,
         int symbolId,
-        SymbolType symbolType,
-        String baseAsset,
-        String quoteCurrency,
+        @NotNull SymbolType symbolType,
+        @NotBlank String baseAsset,
+        @NotBlank String quoteCurrency,
         BigDecimal lotSize,
         BigDecimal stepSize,
         BigDecimal takerFee,

@@ -29,6 +29,7 @@ import exchange.core2.rest.commands.util.ArithmeticHelper;
 import exchange.core2.rest.events.RestGenericResponse;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -57,7 +58,7 @@ public class AdminSymbolsController {
     }
 
     @PostMapping("/assets")
-    public ResponseEntity<RestGenericResponse<?>> createAsset(@RequestBody RestApiAdminAsset request) {
+    public ResponseEntity<RestGenericResponse<?>> createAsset(@Valid @RequestBody RestApiAdminAsset request) {
         log.info(">>> ADD ASSET {}", request);
 
         final GatewayAssetSpec spec = new GatewayAssetSpec(
@@ -74,7 +75,7 @@ public class AdminSymbolsController {
     }
 
     @PostMapping("/symbols")
-    public ResponseEntity<RestGenericResponse<?>> createSymbol(@RequestBody RestApiAddSymbol request)
+    public ResponseEntity<RestGenericResponse<?>> createSymbol(@Valid @RequestBody RestApiAddSymbol request)
             throws ExecutionException, InterruptedException {
 
         log.info("ADD SYMBOL >>> {}", request);

@@ -24,6 +24,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 public final class RestControllerHelper {
@@ -31,6 +36,19 @@ public final class RestControllerHelper {
     private static final Logger log = LoggerFactory.getLogger(RestControllerHelper.class);
 
     private RestControllerHelper() {
+    }
+
+    /**
+     * Waits for the answer of the core with a limit, so a core that stops answering costs one
+     * request thread instead of one thread per request.
+     */
+    public static <T> T await(CompletableFuture<T> future, Duration timeout)
+            throws ExecutionException, InterruptedException, TimeoutException {
+        try {
+            return future.get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException ex) {
+            throw new TimeoutException(String.valueOf(timeout.toMillis()));
+        }
     }
 
     public static ResponseEntity<RestGenericResponse<?>> errorResponse(ApiErrorCodes errMessage, String... args) {
