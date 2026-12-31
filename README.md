@@ -44,7 +44,7 @@ java \
 ```
 
 > [!WARNING]
-> There is no authentication yet, including the Admin API and the Actuator endpoints, and gateway metadata is kept in memory only. Do not expose the gateway to an untrusted network.
+> Authentication is disabled by default, including for the Admin API and the Actuator endpoints, and gateway metadata is kept in memory only. Do not expose the gateway to an untrusted network without enabling [security](#security).
 
 ## Exchange core configuration
 
@@ -84,6 +84,41 @@ retain the same shard configuration when restoring snapshots.
 **Recovery scope:** journaling persists the exchange core's state, not the gateway's own asset,
 symbol, order-history or chart metadata. Enabling it does not provide complete REST gateway
 recovery; do not treat it as a production durability guarantee.
+
+## Security
+
+Security is off by default. To turn it on, set the API keys and keep real keys out of the repository:
+
+```properties
+exchange.gateway.security.enabled=true
+
+exchange.gateway.security.api-keys[0].key=<admin key>
+exchange.gateway.security.api-keys[0].role=ADMIN
+
+exchange.gateway.security.api-keys[1].key=<trader key>
+exchange.gateway.security.api-keys[1].role=TRADER
+exchange.gateway.security.api-keys[1].uid=<trader UUID>
+```
+
+All keys below have the prefix `exchange.gateway.security.`.
+
+| Property | Default | Description |
+| --- | --- | --- |
+| `enabled` | `false` | Require authentication. |
+| `api-keys[n].key` | | API key that the client sends as a token. |
+| `api-keys[n].role` | | `ADMIN` or `TRADER`. |
+| `api-keys[n].uid` | | User the key belongs to. Required for every role except `ADMIN`. |
+
+Send the key as `Authorization: Bearer <token>`. For REST it is an HTTP header, for WebSocket it is a header of the STOMP `CONNECT` frame.
+
+| Access | Endpoints and topics |
+| --- | --- |
+| Public | `/api/v1/ping`, `/api/v1/time`, `/api/v1/info`, `/api/v1/symbols/**`, `/actuator/health/**`, `/topic/ticks/**` |
+| Any valid token | `/actuator/info`, `/actuator/metrics/**` |
+| Same user or admin | `/api/v1/users/{uid}/**`, `/topic/orders/{uid}`, `/topic/accounts/{uid}` |
+| Admin | `/admin/v1/**` |
+
+To use JWT, OAuth2 or another key store, define a bean that implements `TokenResolver`. It replaces the default API key resolver.
 
 ## API overview
 
