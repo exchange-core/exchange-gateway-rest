@@ -31,6 +31,9 @@ import exchange.core2.rest.model.api.RestApiOrder;
 import exchange.core2.rest.model.api.RestApiOrderBook;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 import exchange.core2.rest.model.internal.GatewayUserProfile;
+import exchange.core2.rest.monitoring.CoreActivity;
+import exchange.core2.rest.monitoring.GatewayMetrics;
+import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -61,10 +64,18 @@ public class TradeOrdersController {
 
     private final ExchangeCore exchangeCore;
     private final GatewayState gatewayState;
+    private final GatewayMetrics metrics;
+    private final CoreActivity coreActivity;
 
-    public TradeOrdersController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+    public TradeOrdersController(
+            ExchangeCore exchangeCore,
+            GatewayState gatewayState,
+            GatewayMetrics metrics,
+            CoreActivity coreActivity) {
         this.exchangeCore = exchangeCore;
         this.gatewayState = gatewayState;
+        this.metrics = metrics;
+        this.coreActivity = coreActivity;
     }
 
     @GetMapping("/symbols/{symbol}/orderbook")
@@ -140,20 +151,29 @@ public class TradeOrdersController {
 
         ExchangeApi api = exchangeCore.getApi();
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
-        api.placeNewOrder(
-                orderId,
-                placeOrder.userCookie(),
-                price,
-                price,
-                placeOrder.size(),
-                placeOrder.action(),
-                placeOrder.orderType(),
-                symbolSpec.symbolId(),
-                uid,
-                cmd -> future.complete(cmd.copy()));
-        log.info("placing orderId {}", orderId);
 
-        OrderCommand orderCommand = future.get();
+        final OrderCommand orderCommand;
+        final Timer.Sample coreCall = metrics.startCoreCall();
+        coreActivity.commandStarted();
+        try {
+            api.placeNewOrder(
+                    orderId,
+                    placeOrder.userCookie(),
+                    price,
+                    price,
+                    placeOrder.size(),
+                    placeOrder.action(),
+                    placeOrder.orderType(),
+                    symbolSpec.symbolId(),
+                    uid,
+                    cmd -> future.complete(cmd.copy()));
+            log.info("placing orderId {}", orderId);
+
+            orderCommand = future.get();
+        } finally {
+            coreActivity.commandFinished();
+            metrics.finishCoreCall(coreCall, "place");
+        }
         log.info("<<< PLACE ORDER {}", orderCommand);
 
         if (orderCommand.resultCode != CommandResultCode.SUCCESS) {
@@ -197,14 +217,23 @@ public class TradeOrdersController {
 
         ExchangeApi api = exchangeCore.getApi();
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
-        api.moveOrder(
-                priceInSteps.getAsLong(),
-                orderId,
-                symbolSpec.symbolId(),
-                uid,
-                cmd -> future.complete(cmd.copy()));
 
-        OrderCommand orderCommand = future.get();
+        final OrderCommand orderCommand;
+        final Timer.Sample coreCall = metrics.startCoreCall();
+        coreActivity.commandStarted();
+        try {
+            api.moveOrder(
+                    priceInSteps.getAsLong(),
+                    orderId,
+                    symbolSpec.symbolId(),
+                    uid,
+                    cmd -> future.complete(cmd.copy()));
+
+            orderCommand = future.get();
+        } finally {
+            coreActivity.commandFinished();
+            metrics.finishCoreCall(coreCall, "move");
+        }
         log.info("<<< MOVE ORDER {}", orderCommand);
 
         RestApiOrder result = new RestApiOrder(
@@ -238,13 +267,22 @@ public class TradeOrdersController {
 
         ExchangeApi api = exchangeCore.getApi();
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
-        api.cancelOrder(
-                orderId,
-                specification.symbolId(),
-                uid,
-                cmd -> future.complete(cmd.copy()));
 
-        OrderCommand orderCommand = future.get();
+        final OrderCommand orderCommand;
+        final Timer.Sample coreCall = metrics.startCoreCall();
+        coreActivity.commandStarted();
+        try {
+            api.cancelOrder(
+                    orderId,
+                    specification.symbolId(),
+                    uid,
+                    cmd -> future.complete(cmd.copy()));
+
+            orderCommand = future.get();
+        } finally {
+            coreActivity.commandFinished();
+            metrics.finishCoreCall(coreCall, "cancel");
+        }
         log.info("<<< CANCEL ORDER {}", orderCommand);
 
         RestApiOrder result = new RestApiOrder(

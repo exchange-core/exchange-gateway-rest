@@ -44,7 +44,46 @@ java \
 ```
 
 > [!WARNING]
-> There is no authentication yet, including the Admin API, and the state is kept in memory only. Do not expose the gateway to an untrusted network.
+> There is no authentication yet, including the Admin API and the Actuator endpoints, and gateway metadata is kept in memory only. Do not expose the gateway to an untrusted network.
+
+## Exchange core configuration
+
+Set the following Spring Boot properties in `application.properties` or via command-line overrides.
+For example, start with the Revelator pipeline and self-trade protection:
+
+```sh
+mvn spring-boot:run -Dspring-boot.run.arguments="--exchange.core.pipeline=REVELATOR --exchange.core.self-trade-protection=CANCEL_NEWEST"
+```
+
+All keys below have the prefix `exchange.core.`.
+
+| Property | Default | Description |
+| --- | --- | --- |
+| `pipeline` | `DISRUPTOR` | `DISRUPTOR`, `DISRUPTOR_SINGLE` or `REVELATOR`; falls back to the existing `exchange.pipeline` JVM property. |
+| `matching-engines-num` | `1` | Matching engine shards. |
+| `risk-engines-num` | `1` | Risk engine shards. |
+| `ring-buffer-size` | `16384` | Power-of-two command buffer size. |
+| `msgs-in-group-limit` | `256` | Maximum commands per group; less than a quarter of the buffer. |
+| `wait-strategy` | `BLOCKING` | `BLOCKING`, `YIELDING` or `BUSY_SPIN`. |
+| `thread-affinity-mode` | `THREAD_AFFINITY_DISABLE` | Or `THREAD_AFFINITY_ENABLE_PER_LOGICAL_CORE` / `THREAD_AFFINITY_ENABLE_PER_PHYSICAL_CORE`. |
+| `send-l2-for-every-cmd` | `false` | Publish L2 data for every successful command. |
+| `l2-refresh-depth` | `8` | Depth of periodic L2 updates. |
+| `self-trade-protection` | `DISABLED` | `DISABLED` permits self-matching; `CANCEL_NEWEST` cancels the incoming order. |
+| `margin-trading-mode` | `MARGIN_TRADING_ENABLED` | Or `MARGIN_TRADING_DISABLED`. |
+| `journaling.enabled` | `false` | Enable core disk journaling. |
+| `journaling.base-folder` | `./dumps` | Directory for core snapshots and journals. Created on startup if needed. |
+| `journaling.exchange-id` | `EC0` | File namespace (letters, digits, underscores and hyphens). |
+| `journaling.snapshot-id` | `0` | Zero starts without a snapshot; nonzero loads that snapshot and replays its journal. |
+| `journaling.snapshot-base-seq` | `0` | Journal sequence at the selected snapshot boundary. Set to the snapshot's recorded sequence when restoring. |
+
+With journaling disabled, startup remains clean and in-memory. With journaling enabled, an empty
+directory and snapshot ID zero start a new exchange; existing journals for the same exchange ID
+and snapshot ID are replayed. Use a separate folder or exchange ID for a fresh instance, and
+retain the same shard configuration when restoring snapshots.
+
+**Recovery scope:** journaling persists the exchange core's state, not the gateway's own asset,
+symbol, order-history or chart metadata. Enabling it does not provide complete REST gateway
+recovery; do not treat it as a production durability guarantee.
 
 ## API overview
 
@@ -84,6 +123,61 @@ All user IDs (`uid`) and order IDs (`orderId`) are `UUID` strings. Order `size` 
 - STOMP endpoint (SockJS): `/ws`
 - Trade ticks topic: `/topic/ticks/{symbol}`
 - User order updates topic: `/topic/orders/{uid}`
+
+## Monitoring
+
+The gateway exposes Spring Boot Actuator endpoints. `health`, `info` and `metrics` are exposed, and nothing else.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /actuator/health` | Overall status, with the state of the core in `components.exchangeCore` |
+| `GET /actuator/health/liveness` | Liveness probe |
+| `GET /actuator/health/readiness` | Readiness probe, which includes `exchangeCore` |
+| `GET /actuator/info` | Application name, description and version |
+| `GET /actuator/metrics` | Names of the meters below |
+| `GET /actuator/metrics/{name}` | One meter, with its measurements and tags |
+
+### Health
+
+The core indicator is answered from what the gateway has seen, so a probe does not send a command to the matching engine:
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "exchangeCore": {
+      "status": "UP",
+      "details": {
+        "eventsProcessed": 128,
+        "lastEventSequence": 128,
+        "lastEventAgeMillis": 41,
+        "commandsInFlight": 0,
+        "oldestInFlightMillis": 0,
+        "activeSymbols": 2,
+        "activeAssets": 3
+      }
+    }
+  }
+}
+```
+
+A core that stops answering leaves the submitted commands in flight, and the indicator turns `DOWN` when the oldest of them has waited longer than `exchange.health.command-timeout` (default `30s`). Silence of the core is not a failure: a gateway without traffic receives no events, and that stays `UP`.
+
+The readiness group of the probes holds only `readinessState` by default, so `exchangeCore` is added to it in `application.properties`.
+
+### Metrics
+
+| Meter | Type | Tags | Description |
+| --- | --- | --- | --- |
+| `exchange.gateway.orders.placed` | counter | `result` | Orders the core answered, by result code |
+| `exchange.gateway.orders.moved` | counter | `result` | Moves the core answered, by result code |
+| `exchange.gateway.orders.cancelled` | counter | `result` | Cancellations the core answered, by result code |
+| `exchange.gateway.trades.routed` | counter | | Trades routed to the two sides of the book |
+| `exchange.gateway.core.latency` | timer | `command` (`place`, `move`, `cancel`) | Time from submitting a command to the answer of the core |
+| `exchange.gateway.symbols.active` | gauge | | Symbols that are registered and active |
+| `exchange.gateway.assets.active` | gauge | | Assets that are registered and active |
+
+The counters and the gauges are registered at startup, so a dashboard shows a zero before the first order arrives.
 
 ## Contributing
 

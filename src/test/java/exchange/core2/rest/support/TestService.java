@@ -16,6 +16,7 @@
 package exchange.core2.rest.support;
 
 import com.jayway.jsonpath.JsonPath;
+import org.springframework.http.HttpStatus;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 import exchange.core2.rest.commands.RestApiMoveOrder;
@@ -118,6 +119,14 @@ public class TestService extends TestSupport {
         log.debug("contentAsString={}", result.getResponse().getContentAsString());
     }
 
+    public void createUserRefused(UUID uid, int coreCode) throws Exception {
+        String url = ADMIN_API_V1 + "/users";
+        mockMvc.perform(post(url).content(json(new RestApiAddUser(uid))).contentType(APPLICATION_JSON))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.gatewayResultCode", is(0)))
+                .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
+    }
+
     public void adjustUserBalance(UUID uid, String currency, BigDecimal amount, long transactionId) throws Exception {
         String url = ADMIN_API_V1 + "/users/" + uid + "/accounts";
         RestApiAccountBalanceAdjustment request = new RestApiAccountBalanceAdjustment(transactionId, amount, currency);
@@ -167,10 +176,16 @@ public class TestService extends TestSupport {
 
     public void placeOrderRefused(String symbol, UUID uid, RestApiPlaceOrder request, int gatewayCode, int coreCode)
             throws Exception {
+        placeOrderRefused(symbol, uid, request, gatewayCode, coreCode, HttpStatus.BAD_REQUEST);
+    }
+
+    public void placeOrderRefused(String symbol, UUID uid, RestApiPlaceOrder request, int gatewayCode, int coreCode,
+                                  HttpStatus expectedStatus)
+            throws Exception {
 
         String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders", uid, symbol);
         mockMvc.perform(post(url).content(json(request)).contentType(APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().is(expectedStatus.value()))
                 .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)))
                 .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
     }
