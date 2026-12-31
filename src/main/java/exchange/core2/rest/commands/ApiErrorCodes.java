@@ -29,7 +29,8 @@ public enum ApiErrorCodes {
     INVALID_PRICE(1009, 400, "invalid price"),
     UNKNOWN_USER_404(1010, 404, "unknown user"),
     ORDER_ALREADY_EXISTS(1011, 400, "order with this id is already open"),
-    INCOMPLETE_ORDER(1012, 400, "order must have price, action and orderType");
+    INCOMPLETE_ORDER(1012, 400, "order must have price, action and orderType"),
+    INVALID_LIMIT(1013, 400, "limit must be between 1 and 1000");
 
     public final int gatewayErrorCode;
     public final int httpStatus;
