@@ -37,6 +37,7 @@ import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 import org.eclipse.collections.impl.map.mutable.primitive.IntLongHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +46,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -52,6 +54,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 @RestController
@@ -62,19 +65,24 @@ public class TradeAccountController {
 
     private final ExchangeCore exchangeCore;
     private final GatewayState gatewayState;
+    private final Duration commandTimeout;
 
-    public TradeAccountController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+    public TradeAccountController(
+            ExchangeCore exchangeCore,
+            GatewayState gatewayState,
+            @Value("${exchange.gateway.command-timeout:5s}") Duration commandTimeout) {
         this.exchangeCore = exchangeCore;
         this.gatewayState = gatewayState;
+        this.commandTimeout = commandTimeout;
     }
 
     @GetMapping("/users/{uid}/state")
     public ResponseEntity<RestGenericResponse<?>> getUserState(@PathVariable UUID uid)
-            throws ExecutionException, InterruptedException {
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("USER REPORT >>> {}", uid);
         final ExchangeApi api = exchangeCore.getApi();
-        final SingleUserReportResult reportResult = api.processReport(new SingleUserReportQuery(uid), 123456).get();
+        final SingleUserReportResult reportResult = RestControllerHelper.await(api.processReport(new SingleUserReportQuery(uid), 123456), commandTimeout);
 
         log.debug("{}", reportResult);
 

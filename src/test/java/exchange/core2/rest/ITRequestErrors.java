@@ -112,4 +112,24 @@ class ITRequestErrors {
     void aMalformedUuidIsRefused() throws Exception {
         assertInvalidRequest(get("/api/v1/users/not-a-uuid/state"), "uid");
     }
+
+    @Test
+    @DirtiesContext
+    void anUnknownPathKeepsItsNotFoundStatus() throws Exception {
+        final HttpResponse<String> response = get("/api/v1/this/path/does/not/exist");
+
+        assertEquals(404, response.statusCode());
+        final JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("description").asString(), containsString("No static resource"));
+    }
+
+    @Test
+    @DirtiesContext
+    void aMethodThatIsNotAllowedKeepsItsStatus() throws Exception {
+        final HttpResponse<String> response = get("/admin/v1/users");
+
+        assertEquals(405, response.statusCode());
+        final JsonNode body = objectMapper.readTree(response.body());
+        assertThat(body.get("description").asString(), containsString("not supported"));
+    }
 }

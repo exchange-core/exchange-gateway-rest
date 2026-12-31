@@ -21,6 +21,7 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.ErrorResponse;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -78,6 +79,20 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<RestGenericResponse<?>> onUnexpected(Exception ex) {
+        // Spring's own failures keep their status: an unknown path stays 404 and a wrong method
+        // stays 405. Only the body changes, so a client reads one shape for every failure
+        if (ex instanceof ErrorResponse framework) {
+            final String detail = framework.getBody().getDetail() != null
+                    ? framework.getBody().getDetail()
+                    : String.valueOf(framework.getStatusCode());
+
+            log.info("framework error {}: {}", framework.getStatusCode(), detail);
+
+            return ResponseEntity
+                    .status(framework.getStatusCode())
+                    .body(new RestGenericResponse<>(0, 0, 0, detail, null));
+        }
+
         log.error("unexpected failure", ex);
         return RestControllerHelper.errorResponse(ApiErrorCodes.INTERNAL_ERROR);
     }
