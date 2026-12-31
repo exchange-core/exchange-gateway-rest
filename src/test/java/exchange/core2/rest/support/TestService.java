@@ -16,6 +16,7 @@
 package exchange.core2.rest.support;
 
 import com.jayway.jsonpath.JsonPath;
+import org.springframework.http.HttpStatus;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 import exchange.core2.rest.commands.RestApiMoveOrder;
@@ -167,10 +168,16 @@ public class TestService extends TestSupport {
 
     public void placeOrderRefused(String symbol, UUID uid, RestApiPlaceOrder request, int gatewayCode, int coreCode)
             throws Exception {
+        placeOrderRefused(symbol, uid, request, gatewayCode, coreCode, HttpStatus.BAD_REQUEST);
+    }
+
+    public void placeOrderRefused(String symbol, UUID uid, RestApiPlaceOrder request, int gatewayCode, int coreCode,
+                                  HttpStatus expectedStatus)
+            throws Exception {
 
         String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders", uid, symbol);
         mockMvc.perform(post(url).content(json(request)).contentType(APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().is(expectedStatus.value()))
                 .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)))
                 .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
     }

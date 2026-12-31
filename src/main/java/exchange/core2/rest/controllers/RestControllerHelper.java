@@ -51,14 +51,52 @@ public final class RestControllerHelper {
             Supplier<Object> successMapper,
             HttpStatus successCode) {
         CommandResultCode resultCode = cmd.resultCode;
+        if (resultCode == CommandResultCode.SUCCESS) {
+            return ResponseEntity
+                    .status(successCode)
+                    .body(new RestGenericResponse<>(
+                            0,
+                            0,
+                            resultCode.getCode(),
+                            resultCode.toString(),
+                            successMapper.get()));
+        }
+        // the payload of a successful command describes an accepted request. Building it for a
+        // rejected command would return an order, a user or a symbol that the core never accepted
         return ResponseEntity
-                .status(resultCode == CommandResultCode.SUCCESS ? successCode : HttpStatus.BAD_REQUEST)
+                .status(httpStatus(resultCode))
                 .body(new RestGenericResponse<>(
                         0,
                         0,
                         resultCode.getCode(),
                         resultCode.toString(),
-                        successMapper.get()));
+                        null));
+    }
+
+    // the status of a rejected command, so that a missing order is not the same answer as a
+    // duplicate one or a request that asks for more than the account holds
+    static HttpStatus httpStatus(CommandResultCode resultCode) {
+        if (resultCode == null) return HttpStatus.INTERNAL_SERVER_ERROR;
+        return switch (resultCode) {
+            case MATCHING_UNKNOWN_ORDER_ID, USER_MGMT_USER_NOT_FOUND, SYMBOL_MGMT_SYMBOL_NOT_FOUND ->
+                    HttpStatus.NOT_FOUND;
+            case USER_MGMT_USER_ALREADY_EXISTS, SYMBOL_MGMT_SYMBOL_ALREADY_EXISTS,
+                 USER_MGMT_ACCOUNT_BALANCE_ADJUSTMENT_ALREADY_APPLIED_SAME,
+                 USER_MGMT_ACCOUNT_BALANCE_ADJUSTMENT_ALREADY_APPLIED_MANY,
+                 USER_MGMT_USER_ALREADY_SUSPENDED, USER_MGMT_USER_NOT_SUSPENDED,
+                 USER_MGMT_USER_NOT_SUSPENDABLE_HAS_POSITIONS,
+                 USER_MGMT_USER_NOT_SUSPENDABLE_NON_EMPTY_ACCOUNTS,
+                 USER_MGMT_USER_NOT_REMOVABLE_HAS_POSITIONS,
+                 USER_MGMT_USER_NOT_REMOVABLE_NON_EMPTY_ACCOUNTS,
+                 SYMBOL_MGMT_SYMBOL_NOT_REMOVABLE_HAS_ORDERS,
+                 SYMBOL_MGMT_SYMBOL_NOT_REMOVABLE_HAS_POSITIONS ->
+                    HttpStatus.CONFLICT;
+            case RISK_NSF, USER_MGMT_ACCOUNT_BALANCE_ADJUSTMENT_NSF, MATCHING_REDUCE_FAILED_WRONG_SIZE ->
+                    HttpStatus.UNPROCESSABLE_ENTITY;
+            case AUTH_INVALID_USER, AUTH_TOKEN_EXPIRED, RISK_USER_SUSPENDED ->
+                    HttpStatus.FORBIDDEN;
+            default -> HttpStatus.BAD_REQUEST;
+        };
     }
 
     public static ResponseEntity<RestGenericResponse<?>> successResponse(Object data, HttpStatus code) {
