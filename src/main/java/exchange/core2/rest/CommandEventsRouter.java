@@ -29,6 +29,8 @@ import exchange.core2.rest.model.internal.GatewayOrder;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 import exchange.core2.rest.model.internal.GatewayUserProfile;
 import exchange.core2.rest.model.internal.TickRecord;
+import exchange.core2.rest.monitoring.CoreActivity;
+import exchange.core2.rest.monitoring.GatewayMetrics;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -50,10 +52,18 @@ public class CommandEventsRouter implements ObjLongConsumer<OrderCommand> {
 
     private final GatewayState gatewayState;
     private final SimpMessagingTemplate simpMessagingTemplate;
+    private final GatewayMetrics metrics;
+    private final CoreActivity coreActivity;
 
-    public CommandEventsRouter(GatewayState gatewayState, SimpMessagingTemplate simpMessagingTemplate) {
+    public CommandEventsRouter(
+            GatewayState gatewayState,
+            SimpMessagingTemplate simpMessagingTemplate,
+            GatewayMetrics metrics,
+            CoreActivity coreActivity) {
         this.gatewayState = gatewayState;
         this.simpMessagingTemplate = simpMessagingTemplate;
+        this.metrics = metrics;
+        this.coreActivity = coreActivity;
     }
 
     /**
@@ -62,6 +72,8 @@ public class CommandEventsRouter implements ObjLongConsumer<OrderCommand> {
     @Override
     public void accept(OrderCommand cmd, long seq) {
         try {
+            coreActivity.eventReceived(seq);
+            metrics.commandResult(cmd.command, cmd.resultCode);
             handle(cmd, seq);
         } catch (RuntimeException ex) {
             // an exception thrown to the core stops it for all users
@@ -117,6 +129,7 @@ public class CommandEventsRouter implements ObjLongConsumer<OrderCommand> {
         cmd.processMatcherEvents(evt -> {
             log.debug("INTERNAL EVENT: {}", evt);
             if (evt.eventType == MatcherEventType.TRADE) {
+                metrics.tradeRouted();
                 final BigDecimal tradePrice = ArithmeticHelper.fromLongPrice(evt.price, symbolSpec);
                 final UUID matchedOrderId = evt.getMatchedOrderId();
                 final UUID matchedOrderUid = evt.getMatchedOrderUid();
