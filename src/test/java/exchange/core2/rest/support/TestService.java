@@ -122,7 +122,7 @@ public class TestService extends TestSupport {
     public void createUserRefused(UUID uid, int coreCode) throws Exception {
         String url = ADMIN_API_V1 + "/users";
         mockMvc.perform(post(url).content(json(new RestApiAddUser(uid))).contentType(APPLICATION_JSON))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.gatewayResultCode", is(0)))
                 .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
     }
