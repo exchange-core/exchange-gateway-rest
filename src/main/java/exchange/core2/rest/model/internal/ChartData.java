@@ -19,37 +19,51 @@ import exchange.core2.rest.model.api.TimeFrame;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 
 public class ChartData {
 
     private static final Logger log = LoggerFactory.getLogger(ChartData.class);
 
-    private final BarsData bars = new BarsData(TimeFrame.M1);
+    private final Map<TimeFrame, BarsData> barsByTimeFrame = new EnumMap<>(TimeFrame.class);
 
     private final LinkedBlockingQueue<TickRecord> ticksQueue = new LinkedBlockingQueue<>();
 
-    private volatile boolean flushingTicks = false;
+    private final Object lock = new Object();
+
+    public ChartData() {
+        for (TimeFrame timeFrame : TimeFrame.values()) {
+            barsByTimeFrame.put(timeFrame, new BarsData(timeFrame));
+        }
+    }
 
     public void addTicks(List<TickRecord> ticksToAdd) {
         ticksQueue.addAll(ticksToAdd);
     }
 
     public List<GatewayBarStatic> getBarsData(int barsNum, TimeFrame timeFrame) {
-        // TODO drain queue, support all timeframes, and protect getRecentBars under lock
-        if (!ticksQueue.isEmpty() && !flushingTicks) {
-            log.debug("Flushing ticks...");
-            flushingTicks = true;
-            synchronized (bars) {
-                ticksQueue.forEach(tick -> {
-                    log.debug("Tick: {}", tick);
-                    bars.addTick(tick.price(), tick.size(), tick.timestamp());
-                });
-            }
-            flushingTicks = false;
+        synchronized (lock) {
+            flushQueuedTicks();
+            final BarsData bars = barsByTimeFrame.get(timeFrame);
+            return bars == null ? List.of() : bars.getRecentBars(barsNum);
         }
+    }
 
-        return bars.getRecentBars(barsNum);
+    private void flushQueuedTicks() {
+        final List<TickRecord> batch = new ArrayList<>();
+        if (ticksQueue.drainTo(batch) == 0) {
+            return;
+        }
+        log.debug("Flushing {} ticks...", batch.size());
+        for (TickRecord tick : batch) {
+            log.debug("Tick: {}", tick);
+            for (BarsData bars : barsByTimeFrame.values()) {
+                bars.addTick(tick.price(), tick.size(), tick.timestamp());
+            }
+        }
     }
 }

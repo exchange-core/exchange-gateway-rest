@@ -44,7 +44,7 @@ java \
 ```
 
 > [!WARNING]
-> There is no authentication yet, including the Admin API, and the state is kept in memory only. Do not expose the gateway to an untrusted network.
+> There is no authentication yet, including the Admin API and the Actuator endpoints, and the state is kept in memory only. Do not expose the gateway to an untrusted network.
 
 ## API overview
 
@@ -84,6 +84,61 @@ All user IDs (`uid`) and order IDs (`orderId`) are `UUID` strings. Order `size` 
 - STOMP endpoint (SockJS): `/ws`
 - Trade ticks topic: `/topic/ticks/{symbol}`
 - User order updates topic: `/topic/orders/{uid}`
+
+## Monitoring
+
+The gateway exposes Spring Boot Actuator endpoints. `health`, `info` and `metrics` are exposed, and nothing else.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /actuator/health` | Overall status, with the state of the core in `components.exchangeCore` |
+| `GET /actuator/health/liveness` | Liveness probe |
+| `GET /actuator/health/readiness` | Readiness probe, which includes `exchangeCore` |
+| `GET /actuator/info` | Application name, description and version |
+| `GET /actuator/metrics` | Names of the meters below |
+| `GET /actuator/metrics/{name}` | One meter, with its measurements and tags |
+
+### Health
+
+The core indicator is answered from what the gateway has seen, so a probe does not send a command to the matching engine:
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "exchangeCore": {
+      "status": "UP",
+      "details": {
+        "eventsProcessed": 128,
+        "lastEventSequence": 128,
+        "lastEventAgeMillis": 41,
+        "commandsInFlight": 0,
+        "oldestInFlightMillis": 0,
+        "activeSymbols": 2,
+        "activeAssets": 3
+      }
+    }
+  }
+}
+```
+
+A core that stops answering leaves the submitted commands in flight, and the indicator turns `DOWN` when the oldest of them has waited longer than `exchange.health.command-timeout` (default `30s`). Silence of the core is not a failure: a gateway without traffic receives no events, and that stays `UP`.
+
+The readiness group of the probes holds only `readinessState` by default, so `exchangeCore` is added to it in `application.properties`.
+
+### Metrics
+
+| Meter | Type | Tags | Description |
+| --- | --- | --- | --- |
+| `exchange.gateway.orders.placed` | counter | `result` | Orders the core answered, by result code |
+| `exchange.gateway.orders.moved` | counter | `result` | Moves the core answered, by result code |
+| `exchange.gateway.orders.cancelled` | counter | `result` | Cancellations the core answered, by result code |
+| `exchange.gateway.trades.routed` | counter | | Trades routed to the two sides of the book |
+| `exchange.gateway.core.latency` | timer | `command` (`place`, `move`, `cancel`) | Time from submitting a command to the answer of the core |
+| `exchange.gateway.symbols.active` | gauge | | Symbols that are registered and active |
+| `exchange.gateway.assets.active` | gauge | | Assets that are registered and active |
+
+The counters and the gauges are registered at startup, so a dashboard shows a zero before the first order arrives.
 
 ## Contributing
 

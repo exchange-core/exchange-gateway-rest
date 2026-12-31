@@ -20,16 +20,30 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
-import java.time.Duration;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Not thread safe.
+ * Aggregates ticks into OHLCV bars for a single {@link TimeFrame}.
+ * <p>
+ * Tick timestamps are epoch nanoseconds, the unit of {@code TickRecord.timestamp} and
+ * {@code OrderCommand.timestamp}. Bar timestamps are epoch milliseconds (UTC) and mark the start
+ * of the bar bucket. Buckets are aligned to the epoch for intraday time frames, to UTC midnight
+ * for {@link TimeFrame#D1} and to Monday 00:00 UTC for {@link TimeFrame#W1}.
+ * <p>
+ * Not thread safe: callers must synchronize.
  */
 public class BarsData {
 
     private static final Logger log = LoggerFactory.getLogger(BarsData.class);
+
+    private static final long NANOS_PER_MILLI = 1_000_000L;
+    private static final long MILLIS_PER_DAY = 86_400_000L;
 
     private final TimeFrame timeFrame;
     private final List<GatewayBarStatic> bars = new ArrayList<>();
@@ -48,9 +62,10 @@ public class BarsData {
         this.timeFrame = timeFrame;
     }
 
-    public void addTick(BigDecimal price, long size, long timestamp) {
-        log.debug("{} < {}", timestamp, endTimestamp);
-        if (timestamp < endTimestamp) {
+    public void addTick(BigDecimal price, long size, long timestampNs) {
+        final long timestampMs = Math.floorDiv(timestampNs, NANOS_PER_MILLI);
+        log.debug("{} < {}", timestampMs, endTimestamp);
+        if (volume > 0 && timestampMs < endTimestamp) {
             if (price.compareTo(high) > 0) {
                 high = price;
             }
@@ -64,10 +79,7 @@ public class BarsData {
                 bars.add(new GatewayBarStatic(open, high, low, close, volume, startTimestamp));
             }
 
-            // TODO fix nanosecond timestamps and bucket rounding
-            Duration duration = timeFrame.getDuration();
-            long dur = duration.getSeconds() * 1000;
-            startTimestamp = (timestamp / dur) * dur;
+            startTimestamp = bucketStart(timestampMs);
             endTimestamp = startTimestamp + timeFrame.getDuration().toMillis();
 
             open = price;
@@ -78,18 +90,40 @@ public class BarsData {
         }
     }
 
+    private long bucketStart(long timestampMs) {
+        final ChronoUnit unit = (ChronoUnit) timeFrame.getTruncateUnit();
+        if (unit == ChronoUnit.WEEKS) {
+            return LocalDate.ofEpochDay(Math.floorDiv(timestampMs, MILLIS_PER_DAY))
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .atStartOfDay(ZoneOffset.UTC)
+                    .toInstant()
+                    .toEpochMilli();
+        }
+        if (unit == ChronoUnit.DAYS) {
+            return Math.floorDiv(timestampMs, MILLIS_PER_DAY) * MILLIS_PER_DAY;
+        }
+        final long dur = timeFrame.getDuration().toMillis();
+        return Math.floorDiv(timestampMs, dur) * dur;
+    }
+
+    /**
+     * Returns at most {@code numBars} bars, oldest first, including the current open bar.
+     */
     public List<GatewayBarStatic> getRecentBars(int numBars) {
+        if (numBars <= 0) {
+            return List.of();
+        }
+        final boolean hasOpenBar = volume > 0;
+        final int closedToTake = hasOpenBar ? numBars - 1 : numBars;
         final int size = bars.size();
-        final int startFrom = Math.max(0, size - numBars);
-        List<GatewayBarStatic> result = new ArrayList<>(Math.min(size, numBars));
+        final int startFrom = Math.max(0, size - closedToTake);
+        final List<GatewayBarStatic> result = new ArrayList<>(Math.min(size, closedToTake) + (hasOpenBar ? 1 : 0));
         for (int i = startFrom; i < size; i++) {
             result.add(bars.get(i));
         }
-
-        if (volume > 0) {
+        if (hasOpenBar) {
             result.add(new GatewayBarStatic(open, high, low, close, volume, startTimestamp));
         }
-
         return result;
     }
 }

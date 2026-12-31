@@ -19,6 +19,9 @@ import exchange.core2.core.common.OrderAction;
 
 import java.math.BigDecimal;
 
+/**
+ * @param timestamp epoch nanoseconds (UTC), as carried by {@code OrderCommand.timestamp}
+ */
 public record TickRecord(
         BigDecimal price,
         long size,
