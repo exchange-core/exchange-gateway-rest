@@ -32,6 +32,7 @@ import exchange.core2.rest.model.internal.GatewaySymbolSpec;
 import exchange.core2.rest.monitoring.CoreActivity;
 import exchange.core2.rest.monitoring.GatewayMetrics;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -86,6 +87,11 @@ class CommandEventsRouterTest {
         orderId = UUID.randomUUID();
         gatewayState.getOrCreateUserProfile(uid).addNewOrder(orderId, SYMBOL_CODE, new PlaceOrder().value());
         router.accept(command(OrderCommandType.PLACE_ORDER), 1L);
+    }
+
+    @AfterEach
+    void tearDown() {
+        router.shutdown();
     }
 
     private static GatewaySymbolSpec symbolSpec() {
@@ -234,6 +240,19 @@ class CommandEventsRouterTest {
         await(() -> history().size() == 1);
         assertEquals(GatewayOrderState.EXPIRED, history().get(0).getState());
         await(() -> orderUpdates.stream().anyMatch(update -> update.state() == GatewayOrderState.EXPIRED));
+    }
+
+    @Test
+    void aMoveThatExpiresTheOrderMovesItToHistoryAsExpired() {
+        final OrderCommand cmd = command(OrderCommandType.MOVE_ORDER);
+        cmd.resultCode = CommandResultCode.MATCHING_ORDER_EXPIRED;
+        cmd.matcherEvent = event(MatcherEventType.REDUCE, 10, orderId, uid);
+        cmd.matcherEvent.activeOrderCompleted = true;
+
+        router.accept(cmd, 2L);
+
+        await(() -> history().size() == 1);
+        assertEquals(GatewayOrderState.EXPIRED, history().get(0).getState());
     }
 
     @Test
