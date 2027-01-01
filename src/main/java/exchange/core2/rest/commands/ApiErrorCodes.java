@@ -30,7 +30,10 @@ public enum ApiErrorCodes {
     UNKNOWN_USER_404(1010, 404, "unknown user"),
     ORDER_ALREADY_EXISTS(1011, 400, "order with this id is already open"),
     INCOMPLETE_ORDER(1012, 400, "order must have price, action and orderType"),
-    INVALID_LIMIT(1013, 400, "limit must be between 1 and 1000");
+    INVALID_LIMIT(1013, 400, "limit must be between 1 and 1000"),
+    INVALID_REQUEST(1014, 400, "invalid request: %s"),
+    COMMAND_TIMEOUT(1015, 504, "the core did not answer within %s ms"),
+    INTERNAL_ERROR(1016, 500, "unexpected error, the details are in the server log");
 
     public final int gatewayErrorCode;
     public final int httpStatus;

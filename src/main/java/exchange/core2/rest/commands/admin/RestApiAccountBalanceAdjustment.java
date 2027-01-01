@@ -15,12 +15,14 @@
  */
 package exchange.core2.rest.commands.admin;
 
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 
 public record RestApiAccountBalanceAdjustment(
         long transactionId,
-        BigDecimal amount,
-        String currency) {
+        @NotNull BigDecimal amount,
+        @NotBlank String currency) {
 
     @Override
     public String toString() {

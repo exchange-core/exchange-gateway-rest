@@ -20,6 +20,7 @@ import exchange.core2.core.ExchangeCore;
 import exchange.core2.core.common.L2MarketData;
 import exchange.core2.core.common.cmd.CommandResultCode;
 import exchange.core2.core.common.cmd.OrderCommand;
+import jakarta.validation.Valid;
 import exchange.core2.rest.GatewayState;
 import exchange.core2.rest.commands.ApiErrorCodes;
 import exchange.core2.rest.commands.RestApiMoveOrder;
@@ -36,6 +37,7 @@ import exchange.core2.rest.monitoring.GatewayMetrics;
 import io.micrometer.core.instrument.Timer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -49,12 +51,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping(value = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -66,15 +70,18 @@ public class TradeOrdersController {
     private final GatewayState gatewayState;
     private final GatewayMetrics metrics;
     private final CoreActivity coreActivity;
+    private final Duration commandTimeout;
 
     public TradeOrdersController(
             ExchangeCore exchangeCore,
             GatewayState gatewayState,
             GatewayMetrics metrics,
-            CoreActivity coreActivity) {
+            CoreActivity coreActivity,
+            @Value("${exchange.gateway.command-timeout:5s}") Duration commandTimeout) {
         this.exchangeCore = exchangeCore;
         this.gatewayState = gatewayState;
         this.metrics = metrics;
+        this.commandTimeout = commandTimeout;
         this.coreActivity = coreActivity;
     }
 
@@ -82,7 +89,7 @@ public class TradeOrdersController {
     public ResponseEntity<RestGenericResponse<?>> getOrderBook(
             @PathVariable String symbol,
             @RequestParam(defaultValue = "-1") Integer depth)
-            throws ExecutionException, InterruptedException {
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("ORDERBOOK >>> {} {}", symbol, depth);
 
@@ -110,7 +117,7 @@ public class TradeOrdersController {
                     HttpStatus.OK));
         });
 
-        ResponseEntity<RestGenericResponse<?>> response = future.get();
+        ResponseEntity<RestGenericResponse<?>> response = RestControllerHelper.await(future, commandTimeout);
         log.info("<<< ORDERBOOK {}", response);
 
         return response;
@@ -120,8 +127,8 @@ public class TradeOrdersController {
     public ResponseEntity<RestGenericResponse<?>> placeOrder(
             @PathVariable UUID uid,
             @PathVariable String symbol,
-            @RequestBody RestApiPlaceOrder placeOrder)
-            throws ExecutionException, InterruptedException {
+            @Valid @RequestBody RestApiPlaceOrder placeOrder)
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("PLACE ORDER >>> {}", placeOrder);
 
@@ -169,7 +176,7 @@ public class TradeOrdersController {
                     cmd -> future.complete(cmd.copy()));
             log.info("placing orderId {}", orderId);
 
-            orderCommand = future.get();
+            orderCommand = RestControllerHelper.await(future, commandTimeout);
         } finally {
             coreActivity.commandFinished();
             metrics.finishCoreCall(coreCall, "place");
@@ -200,8 +207,8 @@ public class TradeOrdersController {
             @PathVariable UUID uid,
             @PathVariable String symbol,
             @PathVariable UUID orderId,
-            @RequestBody RestApiMoveOrder moveOrder)
-            throws ExecutionException, InterruptedException {
+            @Valid @RequestBody RestApiMoveOrder moveOrder)
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("MOVE ORDER >>> {} uid={} {}", orderId, uid, moveOrder);
 
@@ -229,7 +236,7 @@ public class TradeOrdersController {
                     uid,
                     cmd -> future.complete(cmd.copy()));
 
-            orderCommand = future.get();
+            orderCommand = RestControllerHelper.await(future, commandTimeout);
         } finally {
             coreActivity.commandFinished();
             metrics.finishCoreCall(coreCall, "move");
@@ -256,7 +263,7 @@ public class TradeOrdersController {
             @PathVariable UUID uid,
             @PathVariable String symbol,
             @PathVariable UUID orderId)
-            throws ExecutionException, InterruptedException {
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("CANCEL ORDER >>> {}", orderId);
 
@@ -278,7 +285,7 @@ public class TradeOrdersController {
                     uid,
                     cmd -> future.complete(cmd.copy()));
 
-            orderCommand = future.get();
+            orderCommand = RestControllerHelper.await(future, commandTimeout);
         } finally {
             coreActivity.commandFinished();
             metrics.finishCoreCall(coreCall, "cancel");

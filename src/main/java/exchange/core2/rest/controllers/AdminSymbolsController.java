@@ -29,8 +29,10 @@ import exchange.core2.rest.commands.util.ArithmeticHelper;
 import exchange.core2.rest.events.RestGenericResponse;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
+import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -40,7 +42,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping(value = "/admin/v1", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -50,14 +54,19 @@ public class AdminSymbolsController {
 
     private final ExchangeCore exchangeCore;
     private final GatewayState gatewayState;
+    private final Duration commandTimeout;
 
-    public AdminSymbolsController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+    public AdminSymbolsController(
+            ExchangeCore exchangeCore,
+            GatewayState gatewayState,
+            @Value("${exchange.gateway.command-timeout:5s}") Duration commandTimeout) {
         this.exchangeCore = exchangeCore;
         this.gatewayState = gatewayState;
+        this.commandTimeout = commandTimeout;
     }
 
     @PostMapping("/assets")
-    public ResponseEntity<RestGenericResponse<?>> createAsset(@RequestBody RestApiAdminAsset request) {
+    public ResponseEntity<RestGenericResponse<?>> createAsset(@Valid @RequestBody RestApiAdminAsset request) {
         log.info(">>> ADD ASSET {}", request);
 
         final GatewayAssetSpec spec = new GatewayAssetSpec(
@@ -74,8 +83,8 @@ public class AdminSymbolsController {
     }
 
     @PostMapping("/symbols")
-    public ResponseEntity<RestGenericResponse<?>> createSymbol(@RequestBody RestApiAddSymbol request)
-            throws ExecutionException, InterruptedException {
+    public ResponseEntity<RestGenericResponse<?>> createSymbol(@Valid @RequestBody RestApiAddSymbol request)
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("ADD SYMBOL >>> {}", request);
 
@@ -187,7 +196,7 @@ public class AdminSymbolsController {
         BatchAddSymbolsCommand batchAddSymbols = new BatchAddSymbolsCommand(coreSpec);
 
         ExchangeApi api = exchangeCore.getApi();
-        OrderCommand orderCommand = api.submitBinaryCommandAsync(batchAddSymbols, 123567, OrderCommand::copy).get();
+        OrderCommand orderCommand = RestControllerHelper.await(api.submitBinaryCommandAsync(batchAddSymbols, 123567, OrderCommand::copy), commandTimeout);
 
         log.info("<<< ADD SYMBOL {}", orderCommand);
 

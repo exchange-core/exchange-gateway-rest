@@ -15,9 +15,10 @@
  */
 package exchange.core2.rest.commands.admin;
 
+import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
 
-public record RestApiAddUser(UUID uid) {
+public record RestApiAddUser(@NotNull UUID uid) {
 
     @Override
     public String toString() {

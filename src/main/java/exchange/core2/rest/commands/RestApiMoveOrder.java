@@ -15,9 +15,11 @@
  */
 package exchange.core2.rest.commands;
 
+import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
-public record RestApiMoveOrder(BigDecimal price) {
+public record RestApiMoveOrder(@NotNull @Positive BigDecimal price) {
 
     @Override
     public String toString() {

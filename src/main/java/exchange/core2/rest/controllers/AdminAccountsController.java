@@ -37,9 +37,14 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
+
+import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping(value = "/admin/v1", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -49,15 +54,20 @@ public class AdminAccountsController {
 
     private final ExchangeCore exchangeCore;
     private final GatewayState gatewayState;
+    private final Duration commandTimeout;
 
-    public AdminAccountsController(ExchangeCore exchangeCore, GatewayState gatewayState) {
+    public AdminAccountsController(
+            ExchangeCore exchangeCore,
+            GatewayState gatewayState,
+            @Value("${exchange.gateway.command-timeout:5s}") Duration commandTimeout) {
         this.exchangeCore = exchangeCore;
         this.gatewayState = gatewayState;
+        this.commandTimeout = commandTimeout;
     }
 
     @PostMapping("/users")
-    public ResponseEntity<RestGenericResponse<?>> createUser(@RequestBody RestApiAddUser request)
-            throws ExecutionException, InterruptedException {
+    public ResponseEntity<RestGenericResponse<?>> createUser(@Valid @RequestBody RestApiAddUser request)
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("ADD USER >>> {}", request);
 
@@ -65,7 +75,7 @@ public class AdminAccountsController {
         CompletableFuture<OrderCommand> future = new CompletableFuture<>();
         api.createUser(request.uid(), cmd -> future.complete(cmd.copy()));
 
-        OrderCommand cmd = future.get();
+        OrderCommand cmd = RestControllerHelper.await(future, commandTimeout);
         log.info("<<< ADD USER {}", cmd);
 
         return RestControllerHelper.coreResponse(cmd, () -> cmd.getUid(), HttpStatus.CREATED);
@@ -74,8 +84,8 @@ public class AdminAccountsController {
     @PostMapping("/users/{uid}/accounts")
     public ResponseEntity<RestGenericResponse<?>> adjustBalance(
             @PathVariable UUID uid,
-            @RequestBody RestApiAccountBalanceAdjustment request)
-            throws ExecutionException, InterruptedException {
+            @Valid @RequestBody RestApiAccountBalanceAdjustment request)
+            throws ExecutionException, InterruptedException, TimeoutException {
 
         log.info("ADD BALANCE >>> {} {}", uid, request);
 
@@ -101,7 +111,7 @@ public class AdminAccountsController {
                 BalanceAdjustmentType.ADJUSTMENT,
                 cmd -> future.complete(cmd.copy()));
 
-        OrderCommand orderCommand = future.get();
+        OrderCommand orderCommand = RestControllerHelper.await(future, commandTimeout);
         log.info("<<< ADD BALANCE {}", orderCommand);
 
         return RestControllerHelper.coreResponse(orderCommand, () -> uid, HttpStatus.CREATED);
