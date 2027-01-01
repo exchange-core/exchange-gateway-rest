@@ -88,8 +88,11 @@ public class GlobalExceptionHandler {
 
             log.info("framework error {}: {}", framework.getStatusCode(), detail);
 
+            // the headers are part of the answer too: a 405 carries the Allow header that tells
+            // the client which methods the path supports
             return ResponseEntity
                     .status(framework.getStatusCode())
+                    .headers(framework.getHeaders())
                     .body(new RestGenericResponse<>(0, 0, 0, detail, null));
         }
 
