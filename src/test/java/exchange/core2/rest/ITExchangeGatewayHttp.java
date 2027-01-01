@@ -17,7 +17,9 @@ package exchange.core2.rest;
 
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
+import exchange.core2.core.common.PositionDirection;
 import exchange.core2.core.common.SymbolType;
+import exchange.core2.core.common.UserStatus;
 import exchange.core2.core.common.cmd.CommandResultCode;
 import exchange.core2.rest.commands.ApiErrorCodes;
 import exchange.core2.rest.commands.RestApiPlaceOrder;
@@ -32,6 +34,7 @@ import exchange.core2.rest.model.api.RestApiDeal;
 import exchange.core2.rest.model.api.RestApiExchangeInfo;
 import exchange.core2.rest.model.api.RestApiOrder;
 import exchange.core2.rest.model.api.RestApiOrderBook;
+import exchange.core2.rest.model.api.RestApiPosition;
 import exchange.core2.rest.model.api.RestApiSymbol;
 import exchange.core2.rest.model.api.RestApiTime;
 import exchange.core2.rest.model.api.RestApiUserState;
@@ -70,6 +73,7 @@ class ITExchangeGatewayHttp {
     private static final Logger log = LoggerFactory.getLogger(ITExchangeGatewayHttp.class);
 
     public static final String SYMBOL_XBTC_USDT = "XBTC_USDT";
+    public static final String SYMBOL_XBTC_USDT_FUTURES = "XBTC_USDT_FUT";
 
     @LocalServerPort
     int randomServerPort;
@@ -322,6 +326,82 @@ class ITExchangeGatewayHttp {
         assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
     }
 
+    @Test
+    @DirtiesContext
+    void shouldReportFuturesPositions() throws Exception {
+        final UUID trader = UUID.randomUUID();
+        final UUID counterparty = UUID.randomUUID();
+        createFuturesSymbol(trader, counterparty);
+        final BigDecimal balanceBefore = balance(trader, "USDT");
+
+        // an order that waits in the order book opens nothing yet
+        final BigDecimal openPrice = new BigDecimal("800");
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, trader, openPrice, 3, 1, OrderAction.BID, OrderType.GTC);
+        assertPosition(singlePosition(trader), PositionDirection.EMPTY, 0, BigDecimal.ZERO, 0, 3);
+
+        // the trade opens opposite positions
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, counterparty, openPrice, 3, 1, OrderAction.ASK, OrderType.GTC);
+        assertPosition(singlePosition(trader), PositionDirection.LONG, 3, new BigDecimal("2400"), 0, 0);
+        assertPosition(singlePosition(counterparty), PositionDirection.SHORT, 3, new BigDecimal("2400"), 0, 0);
+
+        // selling more than the position holds closes it with a profit and opens the opposite one
+        final BigDecimal closePrice = new BigDecimal("810");
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, trader, closePrice, 4, 1, OrderAction.ASK, OrderType.GTC);
+        assertThat(singlePosition(trader).pendingSellSize(), is(4L));
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, counterparty, closePrice, 4, 1, OrderAction.BID, OrderType.GTC);
+        final RestApiPosition reversed = singlePosition(trader);
+        assertPosition(reversed, PositionDirection.SHORT, 1, closePrice, 0, 0);
+        assertThat(reversed.profit(), greaterThan(BigDecimal.ZERO));
+
+        // closing at the same price adds exactly the reported profit to the balance
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, trader, closePrice, 1, 1, OrderAction.BID, OrderType.GTC);
+        gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT_FUTURES, counterparty, closePrice, 1, 1, OrderAction.ASK, OrderType.GTC);
+        assertTrue(gatewayTestClient.getUserState(trader).positions().isEmpty());
+        assertThat(balance(trader, "USDT"), comparesEqualTo(balanceBefore.add(reversed.profit())));
+    }
+
+    private RestApiPosition singlePosition(UUID uid) throws Exception {
+        final List<RestApiPosition> positions = gatewayTestClient.getUserState(uid).positions();
+        assertThat(positions.size(), is(1));
+        return positions.get(0);
+    }
+
+    private static void assertPosition(
+            RestApiPosition position,
+            PositionDirection direction,
+            long openVolume,
+            BigDecimal openPriceSum,
+            long pendingSellSize,
+            long pendingBuySize) {
+        assertThat(position.symbolCode(), is(SYMBOL_XBTC_USDT_FUTURES));
+        assertThat(position.direction(), is(direction));
+        assertThat(position.openVolume(), is(openVolume));
+        assertThat(position.openPriceSum(), comparesEqualTo(openPriceSum));
+        assertThat(position.pendingSellSize(), is(pendingSellSize));
+        assertThat(position.pendingBuySize(), is(pendingBuySize));
+    }
+
+    // the step is bigger than the currency unit, so prices and balances use different scales in the core
+    private void createFuturesSymbol(UUID trader, UUID counterparty) throws Exception {
+        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
+        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 2));
+        gatewayTestClient.addSymbol(new RestApiAddSymbol(
+                SYMBOL_XBTC_USDT_FUTURES, 3199, SymbolType.FUTURES_CONTRACT, "XBTC", "USDT",
+                new BigDecimal("0.1"), new BigDecimal("0.05"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.TEN, BigDecimal.TEN,
+                new BigDecimal("50000"), new BigDecimal("1")));
+        gatewayTestClient.createUser(trader);
+        gatewayTestClient.createUser(counterparty);
+        gatewayTestClient.adjustUserBalance(trader, "USDT", new BigDecimal("10000"), 1L);
+        gatewayTestClient.adjustUserBalance(counterparty, "USDT", new BigDecimal("10000"), 2L);
+    }
+
     private void createSymbolWithBigStep(UUID buyer, UUID seller) throws Exception {
         gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
         gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 4));
@@ -507,6 +587,9 @@ class ITExchangeGatewayHttp {
                         accounts.get("USDT").balance(),
                         comparesEqualTo(price1.subtract(makerFee).multiply(BigDecimal.valueOf(size1))));
                 assertThat(userState.activeOrders().size(), is(0));
+                // an exchange pair changes only the balances
+                assertTrue(userState.positions().isEmpty());
+                assertThat(userState.userStatus(), is(UserStatus.ACTIVE));
 
                 final RestApiUserTradesHistory history = gatewayTestClient.getUserTradesHistory(uid1);
                 assertThat(history.orders().size(), is(1));
