@@ -55,11 +55,14 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 @RestController
 @RequestMapping(value = "/api/v1", produces = MediaType.APPLICATION_JSON_VALUE)
 public class TradeAccountController {
+
+    private static final AtomicInteger transferId = new AtomicInteger(0);
 
     private static final Logger log = LoggerFactory.getLogger(TradeAccountController.class);
 
@@ -82,7 +85,7 @@ public class TradeAccountController {
 
         log.info("USER REPORT >>> {}", uid);
         final ExchangeApi api = exchangeCore.getApi();
-        final SingleUserReportResult reportResult = RestControllerHelper.await(api.processReport(new SingleUserReportQuery(uid), 123456), commandTimeout);
+        final SingleUserReportResult reportResult = RestControllerHelper.await(api.processReport(new SingleUserReportQuery(uid), transferId.incrementAndGet()), commandTimeout);
 
         log.debug("{}", reportResult);
 
