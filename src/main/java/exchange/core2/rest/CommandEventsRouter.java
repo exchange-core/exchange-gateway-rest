@@ -194,7 +194,12 @@ public class CommandEventsRouter implements ObjLongConsumer<OrderCommand> {
             } else if (evt.eventType == MatcherEventType.REDUCE) {
                 // the reduced order is the order of this command, a completed reduce cancels it
                 final GatewayUserProfile profile = gatewayState.getOrCreateUserProfile(cmdUid);
-                profile.reduceOrder(cmdOrderId, evt.size, evt.activeOrderCompleted, order -> sendOrderUpdate(cmdUid, order));
+                if (event.resultCode() == CommandResultCode.MATCHING_ORDER_EXPIRED) {
+                    // a move of an already expired GTT order cancels it in the core with this result code
+                    profile.expireOrder(cmdOrderId, order -> sendOrderUpdate(cmdUid, order));
+                } else {
+                    profile.reduceOrder(cmdOrderId, evt.size, evt.activeOrderCompleted, order -> sendOrderUpdate(cmdUid, order));
+                }
 
             } else if (evt.eventType == MatcherEventType.EXPIRE) {
                 // the expired order is the matched one, it leaves openOrders for good
