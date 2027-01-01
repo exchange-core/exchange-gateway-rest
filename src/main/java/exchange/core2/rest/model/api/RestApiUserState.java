@@ -15,11 +15,16 @@
  */
 package exchange.core2.rest.model.api;
 
+import exchange.core2.core.common.UserStatus;
+
 import java.util.List;
 import java.util.UUID;
 
 public record RestApiUserState(
         UUID uid,
         List<RestApiOrder> activeOrders,
-        List<RestApiAccountState> accounts) {
+        List<RestApiAccountState> accounts,
+        List<RestApiPosition> positions,
+        UserStatus userStatus
+) {
 }

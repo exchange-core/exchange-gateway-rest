@@ -30,6 +30,7 @@ import exchange.core2.rest.model.api.GatewayOrderState;
 import exchange.core2.rest.model.api.RestApiAccountState;
 import exchange.core2.rest.model.api.RestApiDeal;
 import exchange.core2.rest.model.api.RestApiOrder;
+import exchange.core2.rest.model.api.RestApiPosition;
 import exchange.core2.rest.model.api.RestApiUserState;
 import exchange.core2.rest.model.api.RestApiUserTradesHistory;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
@@ -119,7 +120,21 @@ public class TradeAccountController {
                         ArithmeticHelper.fromLongPrice(balance, assetSpec)));
             });
 
-            final RestApiUserState state = new RestApiUserState(uid, activeOrders, accounts);
+            final List<RestApiPosition> positions = new ArrayList<>();
+            reportResult.getPositions().forEachKeyValue((symbolId, position) -> {
+                final GatewaySymbolSpec symbolSpec = gatewayState.getSymbolSpec(symbolId);
+                positions.add(new RestApiPosition(
+                        symbolSpec.symbolCode(),
+                        position.direction,
+                        position.openVolume,
+                        ArithmeticHelper.fromLongPrice(position.openPriceSum, symbolSpec),
+                        ArithmeticHelper.fromLongPrice(position.profit, symbolSpec.quoteCurrency()),
+                        position.pendingSellSize,
+                        position.pendingBuySize
+                ));
+            });
+
+            final RestApiUserState state = new RestApiUserState(uid, activeOrders, accounts, positions, reportResult.getUserStatus());
             return RestControllerHelper.successResponse(state, HttpStatus.OK);
         }
 
