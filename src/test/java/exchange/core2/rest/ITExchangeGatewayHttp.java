@@ -348,18 +348,21 @@ class ITExchangeGatewayHttp {
         gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 2, 1, OrderAction.ASK, OrderType.GTC);
         gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 1, 1, OrderAction.ASK, OrderType.GTC);
 
-        final List<RestApiOrder> activeOrders = gatewayTestClient.getUserState(buyer).activeOrders();
-        assertThat(activeOrders.size(), is(1));
-        final RestApiOrder order = activeOrders.get(0);
-        assertThat(order.size(), is(5L));
-        assertThat(order.filled(), is(3L));
-        assertThat(order.userCookie(), is(77));
+        // the deals follow the core on the gateway-events thread, so wait for them
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            final List<RestApiOrder> activeOrders = gatewayTestClient.getUserState(buyer).activeOrders();
+            assertThat(activeOrders.size(), is(1));
+            final RestApiOrder order = activeOrders.get(0);
+            assertThat(order.size(), is(5L));
+            assertThat(order.filled(), is(3L));
+            assertThat(order.userCookie(), is(77));
 
-        assertThat(order.deals().stream().map(RestApiDeal::size).toList(), is(List.of(2L, 1L)));
-        for (RestApiDeal deal : order.deals()) {
-            assertThat(deal.price(), comparesEqualTo(price));
-            assertThat(deal.party(), is(MatchingRole.MAKER));
-        }
+            assertThat(order.deals().stream().map(RestApiDeal::size).toList(), is(List.of(2L, 1L)));
+            for (RestApiDeal deal : order.deals()) {
+                assertThat(deal.price(), comparesEqualTo(price));
+                assertThat(deal.party(), is(MatchingRole.MAKER));
+            }
+        });
     }
 
     @Test
@@ -443,7 +446,9 @@ class ITExchangeGatewayHttp {
             gatewayTestClient.cancelOrder(placed.get(i), symbolOf(i, otherSymbol), uid);
         }
 
-        assertThat(historyCookies(uid, ""), is(List.of(7, 6, 5, 4, 3, 2, 1, 0)));
+        // the history follows the core on the gateway-events thread, so wait for it
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                assertThat(historyCookies(uid, ""), is(List.of(7, 6, 5, 4, 3, 2, 1, 0))));
         assertThat(historyCookies(uid, "?symbol=" + otherSymbol), is(List.of(7, 5, 3, 1)));
         assertThat(historyCookies(uid, "?symbol=UNKNOWN"), is(List.of()));
 

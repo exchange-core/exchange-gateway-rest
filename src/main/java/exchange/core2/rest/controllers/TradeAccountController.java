@@ -110,7 +110,7 @@ public class TradeAccountController {
                         ArithmeticHelper.fromLongPrice(coreOrder.price, symbolSpec),
                         coreOrder.size,
                         coreOrder.filled,
-                        userCookies.get(coreOrder.getOrderId()),
+                        userCookies.getOrDefault(coreOrder.getOrderId(), 0),
                         GatewayOrderState.ACTIVE,
                         coreOrder.action,
                         OrderType.GTC,

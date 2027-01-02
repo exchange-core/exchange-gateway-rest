@@ -50,10 +50,8 @@ class GatewayUserProfileActiveOrdersTest {
     }
 
     @Test
-    void shouldUseZeroCookieForUnknownOrder() {
-        assertEquals(
-                Map.of(knownOrderId, 7, unknownOrderId, 0),
-                profile.findUserCookies(coreOrders()));
+    void shouldFindCookiesOnlyOfKnownOrders() {
+        assertEquals(Map.of(knownOrderId, 7), profile.findUserCookies(coreOrders()));
     }
 
     @Test

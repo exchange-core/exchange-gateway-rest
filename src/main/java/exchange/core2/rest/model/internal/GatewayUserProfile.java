@@ -55,7 +55,7 @@ public class GatewayUserProfile {
                 .filter(openOrders::containsKey)
                 .collect(Collectors.toMap(
                         orderId -> orderId,
-                        orderId -> openOrders.containsKey(orderId) ? openOrders.get(orderId).getUserCookie() : 0));
+                        orderId -> openOrders.get(orderId).getUserCookie()));
     }
 
     public synchronized Map<UUID, List<RestApiDeal>> getDeals(final Stream<Order> activeOrders) {
