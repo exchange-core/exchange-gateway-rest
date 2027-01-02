@@ -46,12 +46,12 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -67,6 +67,9 @@ public class TradeAccountController {
     private static final AtomicInteger transferId = new AtomicInteger(0);
 
     private static final Logger log = LoggerFactory.getLogger(TradeAccountController.class);
+
+    public static final int MIN_HISTORY_LIMIT = 1;
+    public static final int MAX_HISTORY_LIMIT = 1000;
 
     private final ExchangeCore exchangeCore;
     private final GatewayState gatewayState;
@@ -146,8 +149,18 @@ public class TradeAccountController {
     }
 
     @GetMapping("/users/{uid}/history")
-    public ResponseEntity<RestGenericResponse<?>> getUserTradesHistory(@PathVariable UUID uid) {
+    public ResponseEntity<RestGenericResponse<?>> getUserTradesHistory(@PathVariable UUID uid,
+                                                                       @RequestParam(required = false) String symbol,
+                                                                       @RequestParam(defaultValue = "0") int offset,
+                                                                       @RequestParam(defaultValue = "100") int limit) {
         log.info("TRADES HISTORY >>> {}", uid);
+
+        if (offset < 0) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_REQUEST, "offset must not be negative");
+        }
+        if (limit < MIN_HISTORY_LIMIT || limit > MAX_HISTORY_LIMIT) {
+            return RestControllerHelper.errorResponse(ApiErrorCodes.INVALID_LIMIT);
+        }
 
         return gatewayState.getUserProfile(uid)
                 .map(up -> RestControllerHelper.successResponse(
@@ -168,7 +181,8 @@ public class TradeAccountController {
                                                         deal.price(),
                                                         deal.size(),
                                                         deal.matchingRole()))
-                                                .toList()))),
+                                                .toList()),
+                                        symbol, offset, limit)),
                         HttpStatus.OK))
                 .orElseGet(() -> RestControllerHelper.errorResponse(ApiErrorCodes.UNKNOWN_USER_404));
     }

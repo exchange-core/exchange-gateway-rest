@@ -27,6 +27,7 @@ import org.slf4j.LoggerFactory;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -46,7 +47,7 @@ public class GatewayUserProfile {
     private final Map<UUID, GatewayOrder> openOrders = new HashMap<>();
 
     // orders in terminal statuses
-    private final Map<UUID, GatewayOrder> ordersHistory = new HashMap<>();
+    private final Map<UUID, GatewayOrder> ordersHistory = new LinkedHashMap<>();
 
     public synchronized Map<UUID, Integer> findUserCookies(final Stream<Order> activeOrders) {
         return activeOrders
@@ -163,7 +164,11 @@ public class GatewayUserProfile {
         notifier.accept(gatewayOrder);
     }
 
-    public synchronized <T> List<T> mapHistoryOrders(Function<GatewayOrder, T> mapper) {
-        return ordersHistory.values().stream().map(mapper).toList();
+    public synchronized <T> List<T> mapHistoryOrders(Function<GatewayOrder, T> mapper, String symbol, int offset, int limit) {
+        return ordersHistory.values().stream()
+                .filter(o -> symbol == null || o.getSymbol().equals(symbol))
+                .skip(offset)
+                .limit(limit)
+                .map(mapper).toList();
     }
 }

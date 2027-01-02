@@ -42,6 +42,7 @@ import exchange.core2.rest.model.api.RestApiUserTradesHistory;
 import exchange.core2.rest.model.api.StompApiTick;
 import exchange.core2.rest.model.api.StompOrderUpdate;
 import exchange.core2.rest.model.api.TimeFrame;
+import exchange.core2.rest.model.internal.GatewayUserProfile;
 import exchange.core2.rest.support.StompTestClient;
 import exchange.core2.rest.support.TestService;
 import org.junit.jupiter.api.Test;
@@ -53,6 +54,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -412,6 +414,73 @@ class ITExchangeGatewayHttp {
                 SYMBOL_XBTC_USDT_FUTURES, counterparty, closePrice, 1, 1, OrderAction.ASK, OrderType.GTC);
         assertTrue(gatewayTestClient.getUserState(trader).positions().isEmpty());
         assertThat(balance(trader, "USDT"), comparesEqualTo(balanceBefore.add(reversed.profit())));
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldFilterAndPageTradesHistory() throws Exception {
+        final UUID uid = UUID.randomUUID();
+        createSymbolWithBigStep(uid, UUID.randomUUID());
+        final String otherSymbol = "XBTC_USDT_2";
+        gatewayTestClient.addSymbol(new RestApiAddSymbol(
+                otherSymbol, 3200, SymbolType.CURRENCY_EXCHANGE_PAIR, "XBTC", "USDT",
+                new BigDecimal("0.1"), new BigDecimal("0.05"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("50000"), new BigDecimal("1")));
+
+        final List<UUID> placed = new ArrayList<>();
+        for (int i = 0; i < 8; i++) {
+            placed.add(gatewayTestClient.placeOrder(
+                    symbolOf(i, otherSymbol), uid, new BigDecimal("100"), 1, i, OrderAction.BID, OrderType.GTC));
+        }
+        // cancelled from the last to the first, so the history has the order of completion: 7, 6, ... 0
+        for (int i = 7; i >= 0; i--) {
+            gatewayTestClient.cancelOrder(placed.get(i), symbolOf(i, otherSymbol), uid);
+        }
+
+        assertThat(historyCookies(uid, ""), is(List.of(7, 6, 5, 4, 3, 2, 1, 0)));
+        assertThat(historyCookies(uid, "?symbol=" + otherSymbol), is(List.of(7, 5, 3, 1)));
+        assertThat(historyCookies(uid, "?symbol=UNKNOWN"), is(List.of()));
+
+        // pages follow each other without gaps and repeats
+        assertThat(historyCookies(uid, "?limit=3"), is(List.of(7, 6, 5)));
+        assertThat(historyCookies(uid, "?offset=3&limit=3"), is(List.of(4, 3, 2)));
+        assertThat(historyCookies(uid, "?offset=6&limit=3"), is(List.of(1, 0)));
+        assertThat(historyCookies(uid, "?offset=8"), is(List.of()));
+
+        // the page is cut from the orders of the symbol, not from the whole history
+        assertThat(historyCookies(uid, "?symbol=" + otherSymbol + "&offset=1&limit=2"), is(List.of(5, 3)));
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldLimitTradesHistory() throws Exception {
+        final UUID uid = UUID.randomUUID();
+        final GatewayUserProfile profile = gatewayState.getOrCreateUserProfile(uid);
+        for (int i = 0; i < 101; i++) {
+            final UUID orderId = UUID.randomUUID();
+            profile.addNewOrder(orderId, SYMBOL_XBTC_USDT, new RestApiPlaceOrder(
+                    BigDecimal.ONE, 1, i, OrderAction.BID, OrderType.GTC));
+            profile.cancelOrder(orderId, order -> {
+            });
+        }
+
+        assertThat(historyCookies(uid, "").size(), is(100));
+        assertThat(historyCookies(uid, "?limit=1000").size(), is(101));
+
+        gatewayTestClient.getUserTradesHistoryRefused(uid, "?limit=0", ApiErrorCodes.INVALID_LIMIT.gatewayErrorCode);
+        gatewayTestClient.getUserTradesHistoryRefused(uid, "?limit=1001", ApiErrorCodes.INVALID_LIMIT.gatewayErrorCode);
+        gatewayTestClient.getUserTradesHistoryRefused(uid, "?offset=-1", ApiErrorCodes.INVALID_REQUEST.gatewayErrorCode);
+    }
+
+    private static String symbolOf(int orderNumber, String otherSymbol) {
+        return orderNumber % 2 == 0 ? SYMBOL_XBTC_USDT : otherSymbol;
+    }
+
+    private List<Integer> historyCookies(UUID uid, String query) throws Exception {
+        return gatewayTestClient.getUserTradesHistory(uid, query).orders().stream()
+                .map(RestApiOrder::userCookie)
+                .toList();
     }
 
     private RestApiPosition singlePosition(UUID uid) throws Exception {

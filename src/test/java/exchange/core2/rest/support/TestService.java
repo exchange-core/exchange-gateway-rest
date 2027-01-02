@@ -254,7 +254,14 @@ public class TestService extends TestSupport {
     }
 
     public RestApiUserTradesHistory getUserTradesHistory(UUID uid) throws Exception {
-        String url = TRADE_API_V1 + String.format("/users/%s/history", uid);
+        return getUserTradesHistory(uid, "");
+    }
+
+    /**
+     * @param query query string with the leading question mark, or an empty string
+     */
+    public RestApiUserTradesHistory getUserTradesHistory(UUID uid, String query) throws Exception {
+        String url = TRADE_API_V1 + String.format("/users/%s/history", uid) + query;
 
         MvcResult result = mockMvc.perform(get(url))
                 .andExpect(status().isOk())
@@ -267,6 +274,13 @@ public class TestService extends TestSupport {
         TypeReference<RestGenericResponse<RestApiUserTradesHistory>> typeReference = new TypeReference<>() {};
         RestGenericResponse<RestApiUserTradesHistory> response = objectMapper.readValue(contentAsString, typeReference);
         return response.data();
+    }
+
+    public void getUserTradesHistoryRefused(UUID uid, String query, int gatewayCode) throws Exception {
+        mockMvc.perform(get(TRADE_API_V1 + String.format("/users/%s/history", uid) + query))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(APPLICATION_JSON))
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
     }
 
     public List<RestApiBar> getBars(String symbolCode, TimeFrame timeFrame) throws Exception {
