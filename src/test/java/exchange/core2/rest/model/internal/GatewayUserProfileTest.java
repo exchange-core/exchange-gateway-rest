@@ -54,7 +54,7 @@ class GatewayUserProfileTest {
     }
 
     private List<GatewayOrder> history() {
-        return profile.mapHistoryOrders(order -> order);
+        return profile.mapHistoryOrders(order -> order, null, 0, Integer.MAX_VALUE);
     }
 
     @Test

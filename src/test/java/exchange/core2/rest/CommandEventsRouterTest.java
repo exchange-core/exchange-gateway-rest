@@ -148,7 +148,7 @@ class CommandEventsRouterTest {
     }
 
     private List<GatewayOrder> history() {
-        return gatewayState.getOrCreateUserProfile(uid).mapHistoryOrders(order -> order);
+        return gatewayState.getOrCreateUserProfile(uid).mapHistoryOrders(order -> order, null, 0, Integer.MAX_VALUE);
     }
 
     private void await(BooleanSupplier condition) {
