@@ -53,9 +53,11 @@ import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
+import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.hamcrest.Matchers.greaterThan;
@@ -225,21 +227,24 @@ class ITExchangeGatewayHttp {
         assertThat(
                 gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT),
                 is(expected.withBidPrices(Collections.emptyList()).withBidVolumes(Collections.emptyList())));
-        assertThat(gatewayTestClient.getUserState(uid).activeOrders().size(), is(0));
+        // the gateway state follows the core on the gateway-events thread, so wait for it
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            assertThat(gatewayTestClient.getUserState(uid).activeOrders().size(), is(0));
 
-        final RestApiUserTradesHistory history = gatewayTestClient.getUserTradesHistory(uid);
-        assertThat(history.orders().size(), is(1));
-        final RestApiOrder order = history.orders().get(0);
-        assertThat(order.orderId(), is(orderId));
-        assertThat(order.price(), is(newPrice));
-        assertThat(order.size(), is(3L));
-        assertThat(order.filled(), is(0L));
-        assertThat(order.state(), is(GatewayOrderState.CANCELLED));
-        assertThat(order.userCookie(), is(userCookie));
-        assertThat(order.action(), is(OrderAction.BID));
-        assertThat(order.orderType(), is(OrderType.GTC));
-        assertThat(order.symbol(), is(SYMBOL_XBTC_USDT));
-        assertThat(order.deals().size(), is(0));
+            final RestApiUserTradesHistory history = gatewayTestClient.getUserTradesHistory(uid);
+            assertThat(history.orders().size(), is(1));
+            final RestApiOrder order = history.orders().get(0);
+            assertThat(order.orderId(), is(orderId));
+            assertThat(order.price(), is(newPrice));
+            assertThat(order.size(), is(3L));
+            assertThat(order.filled(), is(0L));
+            assertThat(order.state(), is(GatewayOrderState.CANCELLED));
+            assertThat(order.userCookie(), is(userCookie));
+            assertThat(order.action(), is(OrderAction.BID));
+            assertThat(order.orderType(), is(OrderType.GTC));
+            assertThat(order.symbol(), is(SYMBOL_XBTC_USDT));
+            assertThat(order.deals().size(), is(0));
+        });
     }
 
     @Test
