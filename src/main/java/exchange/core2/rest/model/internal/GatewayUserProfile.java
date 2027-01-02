@@ -20,10 +20,12 @@ import exchange.core2.core.common.Order;
 import exchange.core2.rest.commands.RestApiPlaceOrder;
 import exchange.core2.rest.events.MatchingRole;
 import exchange.core2.rest.model.api.GatewayOrderState;
+import exchange.core2.rest.model.api.RestApiDeal;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.math.BigDecimal;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,7 +53,23 @@ public class GatewayUserProfile {
                 .map(Order::getOrderId)
                 .collect(Collectors.toMap(
                         orderId -> orderId,
-                        orderId -> openOrders.get(orderId).getUserCookie()));
+                        orderId -> openOrders.containsKey(orderId) ? openOrders.get(orderId).getUserCookie() : 0));
+    }
+
+    public synchronized Map<UUID, List<RestApiDeal>> getDeals(final Stream<Order> activeOrders) {
+        return activeOrders
+                .map(Order::getOrderId)
+                .collect(Collectors.toMap(
+                        orderId -> orderId,
+                        orderId -> {
+                            if (openOrders.containsKey(orderId)){
+                                return openOrders.get(orderId).getDeals().stream()
+                                        .map(d -> new RestApiDeal(d.price(), d.size(), d.matchingRole()))
+                                        .toList();
+                            }
+                            return Collections.emptyList();
+                        }
+                ));
     }
 
     /**

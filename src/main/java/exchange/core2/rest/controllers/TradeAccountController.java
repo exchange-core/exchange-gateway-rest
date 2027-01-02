@@ -35,6 +35,7 @@ import exchange.core2.rest.model.api.RestApiUserState;
 import exchange.core2.rest.model.api.RestApiUserTradesHistory;
 import exchange.core2.rest.model.internal.GatewayAssetSpec;
 import exchange.core2.rest.model.internal.GatewaySymbolSpec;
+import exchange.core2.rest.model.internal.GatewayUserProfile;
 import org.eclipse.collections.impl.map.mutable.primitive.IntLongHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,7 +95,10 @@ public class TradeAccountController {
             final List<RestApiOrder> activeOrders = new ArrayList<>();
 
             Stream<Order> ordersStream = reportResult.getOrders().stream().flatMap(Collection::stream);
-            final Map<UUID, Integer> userCookies = gatewayState.getOrCreateUserProfile(uid).findUserCookies(ordersStream);
+            Stream<Order> dealsStream = reportResult.getOrders().stream().flatMap(Collection::stream);
+            final GatewayUserProfile userProfile = gatewayState.getOrCreateUserProfile(uid);
+            final Map<UUID, Integer> userCookies = userProfile.findUserCookies(ordersStream);
+            final Map<UUID, List<RestApiDeal>> userDeals = userProfile.getDeals(dealsStream);
 
             reportResult.getOrders().forEachKeyValue((symbolId, ordersList) -> {
                 final GatewaySymbolSpec symbolSpec = gatewayState.getSymbolSpec(symbolId);
@@ -108,7 +112,7 @@ public class TradeAccountController {
                         coreOrder.action,
                         OrderType.GTC,
                         symbolSpec.symbolCode(),
-                        Collections.emptyList())));
+                        userDeals.get(coreOrder.getOrderId()))));
             });
 
             final IntLongHashMap profileAccounts = reportResult.getAccounts();

@@ -81,6 +81,9 @@ class ITExchangeGatewayHttp {
     @Autowired
     private TestService gatewayTestClient;
 
+    @Autowired
+    private GatewayState gatewayState;
+
     @Test
     @DirtiesContext
     void contextStarts() throws Exception {
@@ -324,6 +327,51 @@ class ITExchangeGatewayHttp {
 
         gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 1, 1, OrderAction.BID, OrderType.GTC);
         assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldReportDealsOfPartiallyFilledOrder() throws Exception {
+        final UUID buyer = UUID.randomUUID();
+        final UUID seller = UUID.randomUUID();
+        createSymbolWithBigStep(buyer, seller);
+
+        final BigDecimal price = new BigDecimal("100");
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 5, 77, OrderAction.BID, OrderType.GTC);
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 2, 1, OrderAction.ASK, OrderType.GTC);
+        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 1, 1, OrderAction.ASK, OrderType.GTC);
+
+        final List<RestApiOrder> activeOrders = gatewayTestClient.getUserState(buyer).activeOrders();
+        assertThat(activeOrders.size(), is(1));
+        final RestApiOrder order = activeOrders.get(0);
+        assertThat(order.size(), is(5L));
+        assertThat(order.filled(), is(3L));
+        assertThat(order.userCookie(), is(77));
+
+        assertThat(order.deals().stream().map(RestApiDeal::size).toList(), is(List.of(2L, 1L)));
+        for (RestApiDeal deal : order.deals()) {
+            assertThat(deal.price(), comparesEqualTo(price));
+            assertThat(deal.party(), is(MatchingRole.MAKER));
+        }
+    }
+
+    @Test
+    @DirtiesContext
+    void shouldReportActiveOrderUnknownToGateway() throws Exception {
+        final UUID buyer = UUID.randomUUID();
+        createSymbolWithBigStep(buyer, UUID.randomUUID());
+        final UUID orderId = gatewayTestClient.placeOrder(
+                SYMBOL_XBTC_USDT, buyer, new BigDecimal("100"), 5, 77, OrderAction.BID, OrderType.GTC);
+
+        // after a recovery the core has the order, but the gateway does not
+        gatewayState.getOrCreateUserProfile(buyer).discardOrder(orderId);
+
+        final List<RestApiOrder> activeOrders = gatewayTestClient.getUserState(buyer).activeOrders();
+        assertThat(activeOrders.size(), is(1));
+        final RestApiOrder order = activeOrders.get(0);
+        assertThat(order.orderId(), is(orderId));
+        assertThat(order.userCookie(), is(0));
+        assertTrue(order.deals().isEmpty());
     }
 
     @Test
