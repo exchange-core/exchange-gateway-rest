@@ -18,9 +18,6 @@ package exchange.core2.rest;
 import exchange.core2.core.common.OrderAction;
 import exchange.core2.core.common.OrderType;
 import exchange.core2.core.common.SymbolType;
-import exchange.core2.core.common.cmd.CommandResultCode;
-import exchange.core2.rest.commands.ApiErrorCodes;
-import exchange.core2.rest.commands.RestApiPlaceOrder;
 import exchange.core2.rest.commands.admin.RestApiAddSymbol;
 import exchange.core2.rest.commands.admin.RestApiAdminAsset;
 import exchange.core2.rest.events.MatchingRole;
@@ -31,33 +28,25 @@ import exchange.core2.rest.model.api.RestApiBar;
 import exchange.core2.rest.model.api.RestApiDeal;
 import exchange.core2.rest.model.api.RestApiExchangeInfo;
 import exchange.core2.rest.model.api.RestApiOrder;
-import exchange.core2.rest.model.api.RestApiOrderBook;
 import exchange.core2.rest.model.api.RestApiSymbol;
-import exchange.core2.rest.model.api.RestApiTime;
 import exchange.core2.rest.model.api.RestApiUserState;
 import exchange.core2.rest.model.api.RestApiUserTradesHistory;
 import exchange.core2.rest.model.api.StompApiTick;
 import exchange.core2.rest.model.api.StompOrderUpdate;
 import exchange.core2.rest.model.api.TimeFrame;
+import exchange.core2.rest.support.ITSupport;
 import exchange.core2.rest.support.StompTestClient;
-import exchange.core2.rest.support.TestService;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.annotation.DirtiesContext;
 
 import java.math.BigDecimal;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
-import java.time.Duration;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-import static org.awaitility.Awaitility.await;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.hamcrest.Matchers.greaterThan;
@@ -66,286 +55,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ITExchangeGatewayHttp {
+/**
+ * The STOMP feed of a trade: ticks and order updates arrive on the topics of the user and the symbol.
+ */
+class ITWebSocketStomp extends ITSupport {
 
-    private static final Logger log = LoggerFactory.getLogger(ITExchangeGatewayHttp.class);
-
-    public static final String SYMBOL_XBTC_USDT = "XBTC_USDT";
-
-    @LocalServerPort
-    int randomServerPort;
-
-    @Autowired
-    private TestService gatewayTestClient;
-
-    @Test
-    @DirtiesContext
-    void contextStarts() throws Exception {
-        gatewayTestClient.ping();
-        RestApiTime time = gatewayTestClient.getTime();
-        assertNotNull(time.isoTime());
-        assertThat(time.epoch(), greaterThan(0L));
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldAddNewAsset() throws Exception {
-        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 123, 8));
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldAddNewSymbol() throws Exception {
-        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
-        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 2));
-
-        gatewayTestClient.addSymbol(new RestApiAddSymbol(
-                SYMBOL_XBTC_USDT,
-                3199,
-                SymbolType.CURRENCY_EXCHANGE_PAIR,
-                "XBTC",
-                "USDT",
-                new BigDecimal("1000"),
-                new BigDecimal("1"),
-                new BigDecimal("0.08"),
-                new BigDecimal("0.03"),
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                new BigDecimal("50000"),
-                new BigDecimal("1000")));
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldCreateUser() throws Exception {
-        gatewayTestClient.createUser(UUID.randomUUID());
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldRefuseDuplicateUser() throws Exception {
-        final UUID uid = UUID.randomUUID();
-        gatewayTestClient.createUser(uid);
-        gatewayTestClient.createUserRefused(uid, CommandResultCode.USER_MGMT_USER_ALREADY_EXISTS.getCode());
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldAdjustUserBalance() throws Exception {
-        UUID uid = UUID.randomUUID();
-        gatewayTestClient.createUser(uid);
-        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 2));
-        gatewayTestClient.adjustUserBalance(uid, "USDT", new BigDecimal("192.44"), 59282713223L);
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldPlaceMoveCancelLimitOrder() throws Exception {
-        final UUID uid = UUID.randomUUID();
-        gatewayTestClient.createUser(uid);
-        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
-        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 2));
-
-        final BigDecimal initialBalance = new BigDecimal("2692.44");
-        gatewayTestClient.adjustUserBalance(uid, "USDT", initialBalance, 713223L);
-
-        {
-            final RestApiUserState userState = gatewayTestClient.getUserState(uid);
-            assertThat(userState.accounts().size(), is(1));
-            assertThat(userState.accounts().get(0).currency(), is("USDT"));
-            assertThat(userState.accounts().get(0).balance(), is(initialBalance));
-            assertTrue(userState.activeOrders().isEmpty());
-        }
-
-        final BigDecimal takerFee = new BigDecimal("0.08");
-        final BigDecimal makerFee = new BigDecimal("0.03");
-
-        gatewayTestClient.addSymbol(new RestApiAddSymbol(
-                SYMBOL_XBTC_USDT,
-                3199,
-                SymbolType.CURRENCY_EXCHANGE_PAIR,
-                "XBTC",
-                "USDT",
-                new BigDecimal("0.1"),
-                new BigDecimal("0.01"),
-                takerFee,
-                makerFee,
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                new BigDecimal("50000"),
-                new BigDecimal("1000")));
-
-        // place order
-        final BigDecimal price = new BigDecimal("829.33");
-        final long size = 3;
-        final int userCookie = 4124;
-
-        final UUID orderId = gatewayTestClient.placeOrder(
-                SYMBOL_XBTC_USDT, uid, price, size, userCookie, OrderAction.BID, OrderType.GTC);
-
-        RestApiOrderBook expected = new RestApiOrderBook(
-                SYMBOL_XBTC_USDT,
-                Collections.emptyList(),
-                Collections.emptyList(),
-                Collections.singletonList(price),
-                Collections.singletonList(3L));
-
-        assertThat(gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT), is(expected));
-
-        {
-            final RestApiUserState userState = gatewayTestClient.getUserState(uid);
-            assertThat(userState.accounts().size(), is(1));
-            final RestApiAccountState accountState = userState.accounts().get(0);
-            assertThat(accountState.currency(), is("USDT"));
-            assertThat(accountState.balance(), is(initialBalance.subtract(price.add(takerFee).multiply(BigDecimal.valueOf(size)))));
-
-            assertThat(userState.activeOrders().size(), is(1));
-            final RestApiOrder order = userState.activeOrders().get(0);
-            assertThat(order.action(), is(OrderAction.BID));
-            assertThat(order.filled(), is(0L));
-            assertThat(order.orderId(), is(orderId));
-            assertThat(order.orderType(), is(OrderType.GTC));
-            assertThat(order.price(), is(price));
-            assertThat(order.size(), is(size));
-            assertThat(order.state(), is(GatewayOrderState.ACTIVE));
-            assertThat(order.userCookie(), is(userCookie));
-            assertThat(order.symbol(), is(SYMBOL_XBTC_USDT));
-            assertTrue(order.deals().isEmpty());
-        }
-
-        // move order
-        final BigDecimal newPrice = new BigDecimal("829.29");
-        gatewayTestClient.moveOrder(orderId, SYMBOL_XBTC_USDT, uid, newPrice);
-
-        assertThat(gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT), is(expected.withBidPrices(Collections.singletonList(newPrice))));
-        assertThat(gatewayTestClient.getUserState(uid).activeOrders().get(0).price(), is(newPrice));
-
-        // cancel order
-        gatewayTestClient.cancelOrder(orderId, SYMBOL_XBTC_USDT, uid);
-
-        assertThat(
-                gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT),
-                is(expected.withBidPrices(Collections.emptyList()).withBidVolumes(Collections.emptyList())));
-        // the gateway state follows the core on the gateway-events thread, so wait for it
-        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
-            assertThat(gatewayTestClient.getUserState(uid).activeOrders().size(), is(0));
-
-            final RestApiUserTradesHistory history = gatewayTestClient.getUserTradesHistory(uid);
-            assertThat(history.orders().size(), is(1));
-            final RestApiOrder order = history.orders().get(0);
-            assertThat(order.orderId(), is(orderId));
-            assertThat(order.price(), is(newPrice));
-            assertThat(order.size(), is(3L));
-            assertThat(order.filled(), is(0L));
-            assertThat(order.state(), is(GatewayOrderState.CANCELLED));
-            assertThat(order.userCookie(), is(userCookie));
-            assertThat(order.action(), is(OrderAction.BID));
-            assertThat(order.orderType(), is(OrderType.GTC));
-            assertThat(order.symbol(), is(SYMBOL_XBTC_USDT));
-            assertThat(order.deals().size(), is(0));
-        });
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldChargeOrderPriceWhenStepIsBiggerThanCurrencyUnit() throws Exception {
-        final UUID buyer = UUID.randomUUID();
-        final UUID seller = UUID.randomUUID();
-        createSymbolWithBigStep(buyer, seller);
-
-        final BigDecimal price = new BigDecimal("498.35");
-        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 2, 1, OrderAction.BID, OrderType.GTC);
-
-        assertThat(gatewayTestClient.getOrderBook(SYMBOL_XBTC_USDT).bidPrices().get(0), comparesEqualTo(price));
-        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().get(0).price(), comparesEqualTo(price));
-        assertThat(balance(buyer, "USDT"), comparesEqualTo(new BigDecimal("3.30")));
-
-        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, seller, price, 2, 1, OrderAction.ASK, OrderType.GTC);
-
-        assertThat(balance(buyer, "USDT"), comparesEqualTo(new BigDecimal("3.30")));
-        assertThat(balance(seller, "USDT"), comparesEqualTo(new BigDecimal("996.70")));
-        final RestApiOrder order = gatewayTestClient.getUserTradesHistory(buyer).orders().get(0);
-        assertThat(order.deals().get(0).price(), comparesEqualTo(price));
-
-        // not a multiple of the step
-        gatewayTestClient.placeOrderRefused(
-                SYMBOL_XBTC_USDT, buyer,
-                new RestApiPlaceOrder(new BigDecimal("1.01"), 1, 1, OrderAction.BID, OrderType.GTC),
-                ApiErrorCodes.INVALID_PRICE.gatewayErrorCode, 0);
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldRefuseDuplicateOrderIdAndKeepTrading() throws Exception {
-        final UUID buyer = UUID.randomUUID();
-        final UUID seller = UUID.randomUUID();
-        createSymbolWithBigStep(buyer, seller);
-
-        final UUID orderId = UUID.randomUUID();
-        final RestApiPlaceOrder tooBig = new RestApiPlaceOrder(
-                orderId, new BigDecimal("500"), 1000, 1, OrderAction.BID, OrderType.GTC);
-        final RestApiPlaceOrder valid = new RestApiPlaceOrder(
-                orderId, new BigDecimal("100"), 2, 1, OrderAction.BID, OrderType.GTC);
-
-        // the id can be used again after the core refused the order
-        // not enough funds is a command the core understood and refused, so the status tells it
-        // apart from a request the gateway could not read
-        gatewayTestClient.placeOrderRefused(
-                SYMBOL_XBTC_USDT, buyer, tooBig, 0, CommandResultCode.RISK_NSF.getCode(),
-                org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY);
-        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, valid);
-        gatewayTestClient.placeOrderRefused(
-                SYMBOL_XBTC_USDT, buyer, valid, ApiErrorCodes.ORDER_ALREADY_EXISTS.gatewayErrorCode, 0);
-
-        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
-
-        gatewayTestClient.placeOrder(
-                SYMBOL_XBTC_USDT, seller, new BigDecimal("100"), 2, 1, OrderAction.ASK, OrderType.GTC);
-        assertThat(balance(seller, "USDT"), comparesEqualTo(new BigDecimal("200")));
-        assertThat(
-                gatewayTestClient.getUserTradesHistory(buyer).orders().get(0).state(),
-                is(GatewayOrderState.COMPLETED));
-    }
-
-    @Test
-    @DirtiesContext
-    void shouldRefuseIncompleteOrderAndKeepTrading() throws Exception {
-        final UUID buyer = UUID.randomUUID();
-        createSymbolWithBigStep(buyer, UUID.randomUUID());
-
-        final BigDecimal price = new BigDecimal("100");
-        for (RestApiPlaceOrder incomplete : List.of(
-                new RestApiPlaceOrder(null, 1, 1, OrderAction.BID, OrderType.GTC),
-                new RestApiPlaceOrder(price, 1, 1, null, OrderType.GTC),
-                new RestApiPlaceOrder(price, 1, 1, OrderAction.BID, null))) {
-            gatewayTestClient.placeOrderRefused(
-                    SYMBOL_XBTC_USDT, buyer, incomplete, ApiErrorCodes.INCOMPLETE_ORDER.gatewayErrorCode, 0);
-        }
-
-        gatewayTestClient.placeOrder(SYMBOL_XBTC_USDT, buyer, price, 1, 1, OrderAction.BID, OrderType.GTC);
-        assertThat(gatewayTestClient.getUserState(buyer).activeOrders().size(), is(1));
-    }
-
-    private void createSymbolWithBigStep(UUID buyer, UUID seller) throws Exception {
-        gatewayTestClient.addAsset(new RestApiAdminAsset("XBTC", 9123, 8));
-        gatewayTestClient.addAsset(new RestApiAdminAsset("USDT", 3412, 4));
-        gatewayTestClient.addSymbol(new RestApiAddSymbol(
-                SYMBOL_XBTC_USDT, 3199, SymbolType.CURRENCY_EXCHANGE_PAIR, "XBTC", "USDT",
-                new BigDecimal("0.1"), new BigDecimal("0.05"),
-                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
-                new BigDecimal("50000"), new BigDecimal("1")));
-        gatewayTestClient.createUser(buyer);
-        gatewayTestClient.createUser(seller);
-        gatewayTestClient.adjustUserBalance(buyer, "USDT", new BigDecimal("1000"), 1L);
-        gatewayTestClient.adjustUserBalance(seller, "XBTC", new BigDecimal("1"), 2L);
-    }
-
-    private BigDecimal balance(UUID uid, String currency) throws Exception {
-        return gatewayTestClient.getUserState(uid).accounts().stream()
-                .filter(account -> account.currency().equals(currency))
-                .findFirst().orElseThrow().balance();
-    }
+    private static final Logger log = LoggerFactory.getLogger(ITWebSocketStomp.class);
 
     @Test
     @DirtiesContext

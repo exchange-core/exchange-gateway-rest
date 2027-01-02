@@ -119,6 +119,29 @@ public class TestService extends TestSupport {
         log.debug("contentAsString={}", result.getResponse().getContentAsString());
     }
 
+    public void addAssetRefused(RestApiAdminAsset newAsset, int gatewayCode) throws Exception {
+        String url = ADMIN_API_V1 + "/assets";
+        mockMvc.perform(post(url).content(json(newAsset)).contentType(APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
+    public void addSymbolRefused(RestApiAddSymbol newSymbol, int gatewayCode) throws Exception {
+        String url = ADMIN_API_V1 + "/symbols";
+        mockMvc.perform(post(url).content(json(newSymbol)).contentType(APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
+    public void adjustUserBalanceRefused(UUID uid, String currency, BigDecimal amount, long transactionId,
+                                         int gatewayCode) throws Exception {
+        String url = ADMIN_API_V1 + "/users/" + uid + "/accounts";
+        RestApiAccountBalanceAdjustment request = new RestApiAccountBalanceAdjustment(transactionId, amount, currency);
+        mockMvc.perform(post(url).content(json(request)).contentType(APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
     public void createUserRefused(UUID uid, int coreCode) throws Exception {
         String url = ADMIN_API_V1 + "/users";
         mockMvc.perform(post(url).content(json(new RestApiAddUser(uid))).contentType(APPLICATION_JSON))
@@ -219,6 +242,21 @@ public class TestService extends TestSupport {
         log.debug("contentAsString={}", result.getResponse().getContentAsString());
     }
 
+    public void cancelOrderRefused(UUID orderId, String symbol, UUID uid, int coreCode) throws Exception {
+        String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders/%s", uid, symbol, orderId);
+        mockMvc.perform(delete(url))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
+    }
+
+    public void moveOrderRefused(UUID orderId, String symbol, UUID uid, BigDecimal price, int coreCode)
+            throws Exception {
+        String url = TRADE_API_V1 + String.format("/users/%s/symbols/%s/orders/%s", uid, symbol, orderId);
+        mockMvc.perform(put(url).content(json(new RestApiMoveOrder(price))).contentType(APPLICATION_JSON))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.coreResultCode", is(coreCode)));
+    }
+
     public RestApiOrderBook getOrderBook(String symbol) throws Exception {
         String url = TRADE_API_V1 + String.format("/symbols/%s/orderbook", symbol);
 
@@ -253,6 +291,27 @@ public class TestService extends TestSupport {
         return response.data();
     }
 
+    public void getUserStateRefused(UUID uid, int gatewayCode) throws Exception {
+        String url = TRADE_API_V1 + String.format("/users/%s/state", uid);
+        mockMvc.perform(get(url))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
+    public void getOrderBookRefused(String symbol, int gatewayCode) throws Exception {
+        String url = TRADE_API_V1 + String.format("/symbols/%s/orderbook", symbol);
+        mockMvc.perform(get(url).param("depth", "-1"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
+    public void getBarsRefused(String symbolCode, int limit, int gatewayCode) throws Exception {
+        String url = TRADE_API_V1 + String.format("/symbols/%s/bars/%s", symbolCode, TimeFrame.M1);
+        mockMvc.perform(get(url).param("limit", String.valueOf(limit)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
+    }
+
     public RestApiUserTradesHistory getUserTradesHistory(UUID uid) throws Exception {
         String url = TRADE_API_V1 + String.format("/users/%s/history", uid);
 
@@ -267,6 +326,13 @@ public class TestService extends TestSupport {
         TypeReference<RestGenericResponse<RestApiUserTradesHistory>> typeReference = new TypeReference<>() {};
         RestGenericResponse<RestApiUserTradesHistory> response = objectMapper.readValue(contentAsString, typeReference);
         return response.data();
+    }
+
+    public void getUserTradesHistoryRefused(UUID uid, int gatewayCode) throws Exception {
+        String url = TRADE_API_V1 + String.format("/users/%s/history", uid);
+        mockMvc.perform(get(url))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.gatewayResultCode", is(gatewayCode)));
     }
 
     public List<RestApiBar> getBars(String symbolCode, TimeFrame timeFrame) throws Exception {
