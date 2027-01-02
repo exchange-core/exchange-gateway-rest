@@ -52,6 +52,7 @@ public class GatewayUserProfile {
     public synchronized Map<UUID, Integer> findUserCookies(final Stream<Order> activeOrders) {
         return activeOrders
                 .map(Order::getOrderId)
+                .filter(openOrders::containsKey)
                 .collect(Collectors.toMap(
                         orderId -> orderId,
                         orderId -> openOrders.containsKey(orderId) ? openOrders.get(orderId).getUserCookie() : 0));
@@ -116,6 +117,10 @@ public class GatewayUserProfile {
             Consumer<GatewayOrder> notifier) {
 
         final GatewayOrder gatewayOrder = openOrders.get(orderId);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring trade event for unknown order {}", orderId);
+            return;
+        }
 
         if (gatewayOrder.getState() == GatewayOrderState.ACTIVE) {
             gatewayOrder.setState(GatewayOrderState.PARTIALLY_FILLED);
@@ -143,6 +148,10 @@ public class GatewayUserProfile {
 
     public synchronized void rejectOrder(RejectEvent evt, Consumer<GatewayOrder> notifier) {
         GatewayOrder gatewayOrder = openOrders.remove(evt.orderId);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring reject event for unknown order {}", evt.orderId);
+            return;
+        }
         gatewayOrder.setState(GatewayOrderState.REJECTED);
         ordersHistory.put(evt.orderId, gatewayOrder);
         log.debug("MOVED order {} into history section", evt.orderId);
@@ -151,15 +160,57 @@ public class GatewayUserProfile {
 
     public synchronized void cancelOrder(UUID orderId, Consumer<GatewayOrder> notifier) {
         GatewayOrder gatewayOrder = openOrders.remove(orderId);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring cancel event for unknown order {}", orderId);
+            return;
+        }
         ordersHistory.put(orderId, gatewayOrder);
         gatewayOrder.setState(GatewayOrderState.CANCELLED);
         log.debug("MOVED order {} into history section", orderId);
         notifier.accept(gatewayOrder);
     }
 
+    /**
+     * Move an order that the core expired (a GTT order) into history.
+     */
+    public synchronized void expireOrder(UUID orderId, Consumer<GatewayOrder> notifier) {
+        GatewayOrder gatewayOrder = openOrders.remove(orderId);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring expire event for unknown order {}", orderId);
+            return;
+        }
+        ordersHistory.put(orderId, gatewayOrder);
+        gatewayOrder.setState(GatewayOrderState.EXPIRED);
+        log.debug("MOVED order {} into history section", orderId);
+        notifier.accept(gatewayOrder);
+    }
+
+    /**
+     * Apply a reduce event. A partial reduce only shrinks the remaining size, a completed reduce
+     * cancels the order.
+     */
+    public synchronized void reduceOrder(UUID orderId, long reduceSize, boolean completed, Consumer<GatewayOrder> notifier) {
+        if (completed) {
+            cancelOrder(orderId, notifier);
+            return;
+        }
+
+        GatewayOrder gatewayOrder = openOrders.get(orderId);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring reduce event for unknown order {}", orderId);
+            return;
+        }
+        gatewayOrder.setSize(gatewayOrder.getSize() - reduceSize);
+        log.debug("REDUCED order {} by {} down to {}", orderId, reduceSize, gatewayOrder.getSize());
+        notifier.accept(gatewayOrder);
+    }
+
     public synchronized void updateOrderPrice(UUID orderId, BigDecimal newPrice, Consumer<GatewayOrder> notifier) {
         GatewayOrder gatewayOrder = openOrders.get(orderId);
-        ordersHistory.put(orderId, gatewayOrder);
+        if (gatewayOrder == null) {
+            log.warn("Ignoring move event for unknown order {}", orderId);
+            return;
+        }
         gatewayOrder.setPrice(newPrice);
         notifier.accept(gatewayOrder);
     }

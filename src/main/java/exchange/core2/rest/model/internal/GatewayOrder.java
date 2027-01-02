@@ -28,7 +28,7 @@ public final class GatewayOrder {
 
     private final UUID orderId;
     private final int userCookie;
-    private final long size;
+    private long size;
     private final OrderAction action;
     private final OrderType orderType;
     private final String symbol;
@@ -69,6 +69,13 @@ public final class GatewayOrder {
 
     public long getSize() {
         return size;
+    }
+
+    /**
+     * Update the remaining size, used when the core reduces an order partially.
+     */
+    public void setSize(long size) {
+        this.size = size;
     }
 
     public OrderAction getAction() {

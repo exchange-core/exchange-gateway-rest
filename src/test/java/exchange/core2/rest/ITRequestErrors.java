@@ -131,5 +131,7 @@ class ITRequestErrors {
         assertEquals(405, response.statusCode());
         final JsonNode body = objectMapper.readTree(response.body());
         assertThat(body.get("description").asString(), containsString("not supported"));
+        final String allow = response.headers().firstValue("Allow").orElse("<missing>");
+        assertEquals("POST", allow, "a 405 must keep the framework's Allow header, headers seen: " + response.headers().map());
     }
 }

@@ -21,5 +21,6 @@ public enum GatewayOrderState {
     PARTIALLY_FILLED,
     COMPLETED,
     CANCELLED,
-    REJECTED
+    REJECTED,
+    EXPIRED
 }
